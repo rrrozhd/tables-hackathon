@@ -294,3 +294,19 @@ python3 -m unittest
 
 The tests also run every example above through the formatter and compare the
 result with its "After" or "Output" block.
+
+## Contributing
+
+You need Python 3.10 or newer. Before sending a change, run the whole test
+suite from the repository's root:
+
+```sh
+python3 -m unittest
+```
+
+`tests/test_readme.py` checks this README: it runs every "Before"/"After",
+CSV, JSON and `--width` example through `mdtable` and fails if the output
+differs from the block shown, and it checks that the README's own tables are
+formatted. If you change how tables are formatted, update the examples to
+match; if you add an example, use the same "Before:"/"After:" layout so it is
+checked too.
