@@ -54,6 +54,75 @@ reported and skipped, and the others are still handled.
 Exit code 2 wins: a `--check` run that finds an unformatted file and also
 fails on another file exits 2.
 
+## Converting CSV and JSON
+
+`from-csv` and `from-json` turn data into a new table and print it to stdout.
+Each reads the file it is given, or stdin when there is none or it is `-`.
+A column whose non-empty cells are all numbers (such as `3`, `-0.5` or `1e3`)
+is right-aligned; `1,000`, `$5`, `nan` and `inf` count as text.
+
+```sh
+python3 -m mdtable from-csv prices.csv
+python3 -m mdtable from-json < prices.json
+```
+
+The first CSV record is the header. Quoted fields may hold commas, doubled
+quotes and newlines; a newline inside a field becomes a space, and a `|`
+is escaped so it stays in its cell. A short row gains empty cells.
+
+CSV input:
+
+```csv
+item,price,note
+Apple,1.20,"red, crisp"
+Watermelon,3.5,"says ""hi"""
+Fig,12
+```
+
+Output:
+
+```markdown
+| item       | price | note       |
+| ---------- | ----: | ---------- |
+| Apple      |  1.20 | red, crisp |
+| Watermelon |   3.5 | says "hi"  |
+| Fig        |    12 |            |
+```
+
+JSON input is a list of objects or a list of lists. With objects, every key
+seen becomes a column, in the order first seen, and a missing key is an empty
+cell. With lists, the first is the header and rows may differ in length:
+short rows gain empty cells and the header gains empty cells for long ones.
+`null` is empty, `true` and `false` are written out, and nested values are
+shown as JSON.
+
+JSON input:
+
+```json
+[
+  {"city": "Oslo", "temp": -3.5},
+  {"city": "Rome", "temp": 18, "rain": true},
+  {"city": "Lima"}
+]
+```
+
+Output:
+
+```markdown
+| city | temp | rain |
+| ---- | ---: | ---- |
+| Oslo | -3.5 |      |
+| Rome |   18 | true |
+| Lima |      |      |
+```
+
+A file that cannot be read, is not valid UTF-8, or is not CSV or JSON of that
+shape is reported on stderr with exit code 2.
+
+`mdtable from-csv` always converts, even when a file named `from-csv` exists;
+to format a Markdown file with that name, run `mdtable ./from-csv` or
+`mdtable -- from-csv`. The same goes for `from-json`.
+
 ## Examples
 
 Each column follows its alignment marker.

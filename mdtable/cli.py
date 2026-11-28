@@ -1,14 +1,24 @@
-"""Command line: read Markdown, line up its pipe tables, write it back."""
+"""Command line: read Markdown, line up its pipe tables, write it back.
+
+`mdtable from-csv [FILE]` and `mdtable from-json [FILE]` instead turn CSV or
+JSON data into a new table.
+"""
 
 import argparse
+import csv
+import io
+import json
 import os
 import shutil
 import sys
 import tempfile
 
 from . import __version__
+from .convert import read_csv, read_json, to_markdown
 from .format import format_table
 from .tables import find_tables
+
+CONVERTERS = {"from-csv": "CSV", "from-json": "JSON"}
 
 
 def format_text(text):
@@ -47,10 +57,61 @@ def _replace(path, data):
         raise
 
 
+def convert(command, argv):
+    """Run `mdtable from-csv` or `mdtable from-json`; return the exit code."""
+    kind = CONVERTERS[command]
+    parser = argparse.ArgumentParser(
+        prog=f"mdtable {command}",
+        description=f"Print {kind} data as a Markdown pipe table, "
+        "numeric columns right-aligned.",
+    )
+    parser.add_argument(
+        "file", nargs="?", metavar="FILE", help=f"{kind} file (default or -: stdin)"
+    )
+    args = parser.parse_args(argv)
+    path = None if args.file in (None, "-") else args.file
+    name = path or "stdin"
+    try:
+        if path is None:
+            data = sys.stdin.buffer.read()
+        else:
+            with open(path, "rb") as handle:
+                data = handle.read()
+        if command == "from-csv":
+            # utf-8-sig drops a byte order mark; newline="" keeps newlines
+            # inside quoted fields for the csv module.
+            stream = io.StringIO(data.decode("utf-8-sig"), newline="")
+            headers, rows = read_csv(stream)
+        else:
+            headers, rows = read_json(io.StringIO(data.decode("utf-8")))
+        table = to_markdown(headers, rows)
+    except UnicodeDecodeError:
+        print(f"mdtable: {name}: not valid UTF-8", file=sys.stderr)
+        return 2
+    except OSError as error:
+        print(f"mdtable: {name}: {error.strerror}", file=sys.stderr)
+        return 2
+    except json.JSONDecodeError as error:
+        print(f"mdtable: {name}: invalid JSON: {error}", file=sys.stderr)
+        return 2
+    except (csv.Error, ValueError) as error:
+        print(f"mdtable: {name}: {error}", file=sys.stderr)
+        return 2
+    sys.stdout.buffer.write((table + "\n").encode("utf-8"))
+    return 0
+
+
 def main(argv=None):
+    if argv is None:
+        argv = sys.argv[1:]
+    # Exactly `from-csv` or `from-json` first is always a conversion; a Markdown
+    # file of that name is still reachable as ./from-csv or after --.
+    if argv and argv[0] in CONVERTERS:
+        return convert(argv[0], argv[1:])
     parser = argparse.ArgumentParser(
         prog="mdtable",
-        description="Line up the columns of Markdown pipe tables.",
+        description="Line up the columns of Markdown pipe tables. "
+        "See also: mdtable from-csv [FILE], mdtable from-json [FILE].",
     )
     parser.add_argument(
         "files", nargs="*", metavar="FILE", help="Markdown file (default: stdin)"
