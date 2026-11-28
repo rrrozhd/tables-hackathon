@@ -475,5 +475,61 @@ class FormatTextTest(unittest.TestCase):
         self.assertEqual(format_text(text), text)
 
 
+FAMILY = "\U0001F468‍\U0001F469‍\U0001F467"  # joined with zero-width joiners
+THUMBS_UP = "\U0001F44D\U0001F3FD"  # with a skin tone modifier
+UK_FLAG = "\U0001F1EC\U0001F1E7"  # two regional indicators
+HEART = "❤️"  # with an emoji variation selector
+
+TRIPS = (
+    "| Name | City | Trip | Mood |\n"
+    "|:--|---|---|--:|\n"
+    "| Aiko | 東京都千代田区丸の内一丁目 | 家族 " + FAMILY + " で富士山に登って、山頂で日の出を見ました | 😀😀😀 |\n"
+    "| Ben | London " + UK_FLAG + " | a long weekend walking the coast path from Penzance to St Ives | " + THUMBS_UP + " ok |\n"
+    "| 민준 | 서울특별시 | 친구들과 제주도 여행 🌊 바다가 정말 아름다웠어요 | " + HEART + " |\n"
+)
+
+
+class WidthEndToEndTest(unittest.TestCase):
+    """`mdtable --width N` on a table of CJK text and emoji, output in full."""
+
+    def check(self, width, expected):
+        result = run("--width", str(width), stdin=TRIPS.encode())
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.stderr, b"")
+        output = result.stdout.decode()
+        self.assertEqual(output, "".join(line + "\n" for line in expected))
+        for line in expected:
+            self.assertLessEqual(display_width(line), width, line)
+        # Every row lines up: same display width, pipes in the same columns.
+        self.assertEqual(len({display_width(line) for line in expected}), 1)
+        # The fitted table is stable under the same width, and --check agrees.
+        self.assertEqual(run("--width", str(width), stdin=result.stdout).stdout, result.stdout)
+        self.assertEqual(run("--check", "--width", str(width), stdin=result.stdout).returncode, 0)
+
+    def test_width_40(self):
+        self.check(40, [
+            "| Name | City    | Trip    |    Mood |",
+            "| :--- | ------- | ------- | ------: |",
+            "| Aiko | 東京都… | 家族…   |  😀😀😀 |",
+            "| Ben  | London… | a long… | " + THUMBS_UP + " ok |",
+            "| 민준 | 서울특… | 친구들… |       " + HEART + " |",
+        ])
+
+    def test_width_80(self):
+        self.check(80, [
+            "| Name | City                       | Trip                           |    Mood |",
+            "| :--- | -------------------------- | ------------------------------ | ------: |",
+            "| Aiko | 東京都千代田区丸の内一丁目 | 家族 " + FAMILY + " で富士山に登って…  |  😀😀😀 |",
+            "| Ben  | London " + UK_FLAG + "                  | a long weekend walking the co… | " + THUMBS_UP + " ok |",
+            "| 민준 | 서울특별시                 | 친구들과 제주도 여행 🌊 바다…  |       " + HEART + " |",
+        ])
+
+    def test_a_table_that_fits_is_unchanged(self):
+        narrow = ("| Name | Mood |\n|---|--:|\n| 東京 | 😀 " + FAMILY + " |\n").encode()
+        for width in ("40", "80"):
+            with self.subTest(width=width):
+                self.assertEqual(run("--width", width, stdin=narrow).stdout, run(stdin=narrow).stdout)
+
+
 if __name__ == "__main__":
     unittest.main()
