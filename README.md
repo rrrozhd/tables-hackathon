@@ -54,6 +54,52 @@ reported and skipped, and the others are still handled.
 Exit code 2 wins: a `--check` run that finds an unformatted file and also
 fails on another file exits 2.
 
+## Checking a tree
+
+`check` takes files and directories and reports every Markdown file whose
+tables are not formatted, one path per line on stdout:
+
+```sh
+python3 -m mdtable check README.md docs
+```
+
+A directory is searched for `*.md` and `*.markdown` files, in sorted order,
+skipping hidden directories such as `.git`. A path named on the command line
+is always checked, hidden or not and whatever its extension.
+
+Add `--fix` to rewrite those files in place instead, the same way `--write`
+does, and print their paths:
+
+```sh
+python3 -m mdtable check --fix README.md docs
+```
+
+| Exit code | Meaning                                                                           |
+| --------- | --------------------------------------------------------------------------------- |
+| 0         | every table is formatted, or `--fix` finished                                     |
+| 1         | a table is not formatted (without `--fix`), and no path failed                    |
+| 2         | wrong usage, or a path is missing or a file could not be read, decoded or written |
+
+### pre-commit
+
+The repository defines a [pre-commit](https://pre-commit.com) hook,
+`mdtable-check`, which runs `mdtable check` on the Markdown files being
+committed and fails the commit if one is not formatted. Add it to your
+`.pre-commit-config.yaml`, with `rev` set to a tag or commit of this
+repository:
+
+```yaml
+repos:
+  - repo: https://github.com/rrrozhd/tables-hackathon
+    rev: main
+    hooks:
+      - id: mdtable-check
+        # args: [--fix]  # rewrite the files instead; pre-commit still fails the commit so you can review and re-add them
+```
+
+The hook installs this repository as a package, which provides an `mdtable`
+command; `python3 -m mdtable` still works without installing anything.
+
 ## Converting CSV and JSON
 
 `from-csv` and `from-json` turn data into a new table and print it to stdout.

@@ -101,9 +101,124 @@ def convert(command, argv):
     return 0
 
 
+MARKDOWN_SUFFIXES = (".md", ".markdown")
+
+
+def _print_path(path):
+    # Bytes, so a name the terminal's encoding lacks still prints.
+    sys.stdout.flush()
+    sys.stdout.buffer.write(os.fsencode(path) + b"\n")
+    sys.stdout.buffer.flush()
+
+
+def _process(paths, mode, list_unformatted=False):
+    """Format each path (None is stdin) and return the exit status.
+
+    mode is "print" (write the result to stdout), "check" (report files that
+    are not formatted) or "write" (rewrite them in place and print their
+    paths). With list_unformatted, check mode prints each unformatted path to
+    stdout instead of a message on stderr.
+    """
+    status = 0
+    for path in paths:
+        name = path or "stdin"
+        try:
+            if path is None:
+                data = sys.stdin.buffer.read()
+            else:
+                with open(path, "rb") as handle:
+                    data = handle.read()
+            # Bytes in and out: text mode would rewrite line endings.
+            text = data.decode("utf-8")
+            result = format_text(text)
+            if mode == "check":
+                if result != text:
+                    if list_unformatted:
+                        _print_path(path)
+                    else:
+                        print(f"mdtable: {name} is not formatted", file=sys.stderr)
+                    status = max(status, 1)
+            elif mode == "write":
+                if result != text:
+                    _replace(path, result.encode("utf-8"))
+                    _print_path(path)
+            else:
+                sys.stdout.buffer.write(result.encode("utf-8"))
+        except UnicodeDecodeError:
+            print(f"mdtable: {name}: not valid UTF-8", file=sys.stderr)
+            status = 2
+        except OSError as error:
+            print(f"mdtable: {name}: {error.strerror}", file=sys.stderr)
+            status = 2
+    return status
+
+
+def _collect(paths):
+    """Expand directories into their Markdown files; return (files, status).
+
+    A path named on the command line is used as given, hidden or not and
+    whatever its extension. A directory is walked for *.md and *.markdown
+    files in sorted order, skipping hidden directories inside it.
+    """
+    files = []
+    status = 0
+
+    def walk_error(error):
+        nonlocal status
+        print(f"mdtable: {error.filename}: {error.strerror}", file=sys.stderr)
+        status = 2
+
+    for path in paths:
+        if os.path.isdir(path):
+            for top, directories, names in os.walk(path, onerror=walk_error):
+                directories[:] = sorted(d for d in directories if not d.startswith("."))
+                for name in sorted(names):
+                    if name.lower().endswith(MARKDOWN_SUFFIXES):
+                        files.append(os.path.join(top, name))
+        elif os.path.exists(path):
+            files.append(path)
+        else:
+            print(f"mdtable: {path}: No such file or directory", file=sys.stderr)
+            status = 2
+    return files, status
+
+
+def check_main(argv):
+    """The `mdtable check [--fix] PATH...` subcommand."""
+    parser = argparse.ArgumentParser(
+        prog="mdtable check",
+        description=(
+            "Check that every Markdown table under PATH is formatted. "
+            "Exit 1 if one is not, 2 if a path is missing or cannot be read."
+        ),
+    )
+    parser.add_argument(
+        "paths",
+        nargs="+",
+        metavar="PATH",
+        help="Markdown file, or directory to search for *.md and *.markdown",
+    )
+    parser.add_argument(
+        "--fix",
+        action="store_true",
+        help="rewrite unformatted files in place and print their paths",
+    )
+    args = parser.parse_args(argv)
+    files, status = _collect(args.paths)
+    if args.fix:
+        result = _process(files, "write")
+    else:
+        result = _process(files, "check", list_unformatted=True)
+    return max(status, result)
+
+
 def main(argv=None):
     if argv is None:
         argv = sys.argv[1:]
+    # Only a first argument of exactly "check" is the subcommand, so
+    # `mdtable ./check` and `mdtable -- check` still format a file named check.
+    if argv and argv[0] == "check":
+        return check_main(argv[1:])
     # `from-csv` or `from-json` first is a conversion, unless a file of that
     # name exists: then it is formatted as Markdown, as it always was.
     if argv and argv[0] in CONVERTERS and not os.path.exists(argv[0]):
@@ -111,7 +226,8 @@ def main(argv=None):
     parser = argparse.ArgumentParser(
         prog="mdtable",
         description="Line up the columns of Markdown pipe tables. "
-        "See also: mdtable from-csv [FILE], mdtable from-json [FILE].",
+        "See also: mdtable check [--fix] PATH..., "
+        "mdtable from-csv [FILE], mdtable from-json [FILE].",
     )
     parser.add_argument(
         "files", nargs="*", metavar="FILE", help="Markdown file (default: stdin)"
@@ -134,33 +250,5 @@ def main(argv=None):
     if len(args.files) > 1 and not (args.check or args.write):
         parser.error("several files need --check or --write")
 
-    status = 0
-    for path in args.files or [None]:
-        name = path or "stdin"
-        try:
-            if path is None:
-                data = sys.stdin.buffer.read()
-            else:
-                with open(path, "rb") as handle:
-                    data = handle.read()
-            # Bytes in and out: text mode would rewrite line endings.
-            text = data.decode("utf-8")
-            result = format_text(text)
-            if args.check:
-                if result != text:
-                    print(f"mdtable: {name} is not formatted", file=sys.stderr)
-                    status = max(status, 1)
-            elif args.write:
-                if result != text:
-                    _replace(path, result.encode("utf-8"))
-                    # Bytes, so a name the terminal's encoding lacks still prints.
-                    sys.stdout.buffer.write(os.fsencode(path) + b"\n")
-            else:
-                sys.stdout.buffer.write(result.encode("utf-8"))
-        except UnicodeDecodeError:
-            print(f"mdtable: {name}: not valid UTF-8", file=sys.stderr)
-            status = 2
-        except OSError as error:
-            print(f"mdtable: {name}: {error.strerror}", file=sys.stderr)
-            status = 2
-    return status
+    mode = "check" if args.check else "write" if args.write else "print"
+    return _process(args.files or [None], mode)
