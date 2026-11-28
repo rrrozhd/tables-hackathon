@@ -475,10 +475,6 @@ class FormatTextTest(unittest.TestCase):
         self.assertEqual(format_text(text), text)
 
 
-if __name__ == "__main__":
-    unittest.main()
-
-
 FAMILY = "\U0001F468‍\U0001F469‍\U0001F467"  # joined with zero-width joiners
 THUMBS_UP = "\U0001F44D\U0001F3FD"  # with a skin tone modifier
 UK_FLAG = "\U0001F1EC\U0001F1E7"  # two regional indicators
@@ -533,3 +529,7 @@ class WidthEndToEndTest(unittest.TestCase):
         for width in ("40", "80"):
             with self.subTest(width=width):
                 self.assertEqual(run("--width", width, stdin=narrow).stdout, run(stdin=narrow).stdout)
+
+
+if __name__ == "__main__":
+    unittest.main()
