@@ -289,9 +289,11 @@ Output of `python3 -m mdtable --width 40 notes.md`:
 ## Tests
 
 ```sh
-python3 -m unittest
+python3 -m unittest -v
 python3 -m unittest tests.test_format
 ```
+
+The tests need Python 3.10 or newer.
 
 The tests also run every example above through the formatter and compare the
 result with its "After" or "Output" block.
