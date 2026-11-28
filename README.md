@@ -290,6 +290,7 @@ Output of `python3 -m mdtable --width 40 notes.md`:
 
 ```sh
 python3 -m unittest
+python3 -m unittest tests.test_format
 ```
 
 The tests also run every example above through the formatter and compare the
