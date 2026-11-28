@@ -263,6 +263,115 @@ class SeveralFilesTest(unittest.TestCase):
         self.assertEqual(self.read("other.md"), MESSY)
 
 
+CSV = b'name,qty,note\n"Smith, J",3,"say ""hi"""\nAda,12.5,"a | b"\n'
+CSV_TABLE = (
+    b"| name     |  qty | note     |\n"
+    b"| -------- | ---: | -------- |\n"
+    b'| Smith, J |    3 | say "hi" |\n'
+    b"| Ada      | 12.5 | a \\| b   |\n"
+)
+JSON_RAGGED = b'[["id", "name"], [1, "Ada", "extra"], [2]]'
+JSON_RAGGED_TABLE = (
+    b"|   id | name |       |\n"
+    b"| ---: | ---- | ----- |\n"
+    b"|    1 | Ada  | extra |\n"
+    b"|    2 |      |       |\n"
+)
+JSON_OBJECTS = b'[{"city": "Oslo", "temp": -3.5}, {"city": "Rome", "rain": true}]'
+JSON_OBJECTS_TABLE = (
+    b"| city | temp | rain |\n"
+    b"| ---- | ---: | ---- |\n"
+    b"| Oslo | -3.5 |      |\n"
+    b"| Rome |      | true |\n"
+)
+
+
+def run_in(directory, *args, stdin=None):
+    """Run mdtable with directory as the working directory."""
+    env = dict(os.environ, PYTHONPATH=ROOT)
+    return subprocess.run(
+        [sys.executable, "-m", "mdtable", *args],
+        input=stdin,
+        capture_output=True,
+        cwd=directory,
+        env=env,
+    )
+
+
+class ConvertCommandTest(unittest.TestCase):
+    def setUp(self):
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        self.directory = directory.name
+
+    def write(self, name, data):
+        path = os.path.join(self.directory, name)
+        with open(path, "wb") as handle:
+            handle.write(data)
+        return path
+
+    def check(self, result, stdout):
+        self.assertEqual((result.stdout, result.stderr, result.returncode), (stdout, b"", 0))
+
+    def test_csv_from_file(self):
+        self.write("data.csv", CSV)
+        self.check(run_in(self.directory, "from-csv", "data.csv"), CSV_TABLE)
+
+    def test_csv_from_stdin(self):
+        self.check(run_in(self.directory, "from-csv", stdin=CSV), CSV_TABLE)
+        self.check(run_in(self.directory, "from-csv", "-", stdin=CSV), CSV_TABLE)
+
+    def test_csv_quoted_newline_and_bom(self):
+        data = b'\xef\xbb\xbfk,v\r\n"multi\r\nline",1\r\n'
+        self.check(
+            run_in(self.directory, "from-csv", stdin=data),
+            b"| k          |    v |\n"
+            b"| ---------- | ---: |\n"
+            b"| multi line |    1 |\n",
+        )
+
+    def test_json_from_file(self):
+        self.write("data.json", JSON_RAGGED)
+        self.check(run_in(self.directory, "from-json", "data.json"), JSON_RAGGED_TABLE)
+
+    def test_json_from_stdin(self):
+        self.check(run_in(self.directory, "from-json", stdin=JSON_OBJECTS), JSON_OBJECTS_TABLE)
+        self.check(run_in(self.directory, "from-json", "-", stdin=JSON_RAGGED), JSON_RAGGED_TABLE)
+
+    def test_file_named_like_the_command_is_still_formatted(self):
+        self.write("from-csv", MESSY)
+        self.write("from-json", MESSY)
+        for args in (
+            ["from-csv"],
+            ["from-json"],
+            ["./from-csv"],
+            ["--", "from-csv"],
+            ["./from-json"],
+            ["--", "from-json"],
+        ):
+            with self.subTest(arguments=args):
+                self.check(run_in(self.directory, *args), TIDY)
+
+    def test_errors_exit_2(self):
+        self.write("bad.csv", b"a,b\n\xff,1\n")
+        cases = [
+            (["from-csv", "missing.csv"], b""),
+            (["from-csv", "bad.csv"], b""),
+            (["from-csv"], b""),
+            (["from-json"], b"{"),
+            (["from-json"], b'{"a": 1}'),
+            (["from-json"], b"[]"),
+            (["from-json"], b"[1, 2]"),
+            (["from-csv", "a.csv", "b.csv"], b""),
+        ]
+        for args, stdin in cases:
+            with self.subTest(arguments=args, stdin=stdin):
+                result = run_in(self.directory, *args, stdin=stdin)
+                self.assertEqual(result.returncode, 2)
+                self.assertEqual(result.stdout, b"")
+                self.assertIn(b"mdtable", result.stderr)
+
+
 class FormatTextTest(unittest.TestCase):
     def test_formatting_twice_changes_nothing(self):
         once = format_text(MESSY.decode())
