@@ -42,6 +42,15 @@ symlink's target is rewritten rather than the link. A file that has other hard
 links is reported and left alone, because a rename would leave its other names
 on the old contents.
 
+Fit every table into a terminal or page `N` columns wide:
+
+```sh
+python3 -m mdtable --width 40 notes.md
+```
+
+`--width N` works with `--check` and `--write` too. See
+[Fitting a width](#fitting-a-width) below.
+
 More than one file needs `--check` or `--write`. A file that cannot be read is
 reported and skipped, and the others are still handled.
 
@@ -190,6 +199,37 @@ After:
 | Paris 🗼 |  2 million |
 ```
 
+## Fitting a width
+
+With `--width N`, each table is fitted so that every one of its lines takes
+at most `N` columns (counting a nested table's indent). The widest columns
+are narrowed first, and a cell that no longer fits is cut and ends in `…`.
+A cut never splits a wide character, an emoji sequence or a backslash
+escape, so a row can end up a column or so short of `N`, and the columns stay
+lined up. A table that already fits is left as it would be without
+`--width`. Each column keeps room for its alignment row (three dashes plus
+any colons), so a width too small for that is exceeded.
+
+Input, `notes.md`:
+
+```markdown
+| City | Landmark | Note |
+|---|---|---|
+| 東京 | 東京スカイツリー | 🗼 634 m, the tallest tower in Japan |
+| Paris | Tour Eiffel | 🎉 built for the 1889 World's Fair |
+| 서울 | N서울타워 | 🌄 236 m up on Namsan |
+```
+
+Output of `python3 -m mdtable --width 40 notes.md`:
+
+```markdown
+| City  | Landmark    | Note          |
+| ----- | ----------- | ------------- |
+| 東京  | 東京スカイ… | 🗼 634 m, th… |
+| Paris | Tour Eiffel | 🎉 built for… |
+| 서울  | N서울타워   | 🌄 236 m up…  |
+```
+
 ## Limits
 
 - Display width follows Unicode's East Asian Width property, as most
@@ -207,4 +247,4 @@ python3 -m unittest
 ```
 
 The tests also run every example above through the formatter and compare the
-result with its "After" block.
+result with its "After" or "Output" block.

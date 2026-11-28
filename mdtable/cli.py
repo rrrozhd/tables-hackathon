@@ -21,8 +21,12 @@ from .tables import find_tables
 CONVERTERS = {"from-csv": "CSV", "from-json": "JSON"}
 
 
-def format_text(text):
-    """Return text with every pipe table formatted and all else untouched."""
+def format_text(text, width=None):
+    """Return text with every pipe table formatted and all else untouched.
+
+    With width, each table is fitted so its lines, indent included, take at
+    most width columns where its columns' minimums allow.
+    """
     parts = text.split("\n")
     # Each line keeps its own ending ("\n", "\r\n" or none) so it can be put back.
     bodies = [part[:-1] if part.endswith("\r") else part for part in parts]
@@ -33,7 +37,10 @@ def format_text(text):
         # nested under a list item stays in it.
         header = bodies[start]
         indent = header[: len(header) - len(header.lstrip(" "))]
-        rows = format_table(bodies[start:end])
+        if width is None:
+            rows = format_table(bodies[start:end])
+        else:
+            rows = format_table(bodies[start:end], width=max(1, width - len(indent)))
         bodies[start:end] = [indent + row for row in rows]
     return "".join(body + ending for body, ending in zip(bodies, endings))
 
@@ -55,6 +62,17 @@ def _replace(path, data):
     except BaseException:
         os.unlink(temporary)
         raise
+
+
+def _positive_int(value):
+    """argparse type: a whole number of columns, at least 1."""
+    try:
+        number = int(value)
+    except ValueError:
+        raise argparse.ArgumentTypeError(f"{value!r} is not a whole number")
+    if number <= 0:
+        raise argparse.ArgumentTypeError(f"must be at least 1, not {number}")
+    return number
 
 
 def convert(command, argv):
@@ -127,6 +145,12 @@ def main(argv=None):
         action="store_true",
         help="rewrite each FILE in place and print the ones that changed",
     )
+    parser.add_argument(
+        "--width",
+        type=_positive_int,
+        metavar="N",
+        help="fit each table into N columns, cutting long cells with …",
+    )
     parser.add_argument("--version", action="version", version=__version__)
     args = parser.parse_args(argv)
     if args.write and not args.files:
@@ -145,7 +169,7 @@ def main(argv=None):
                     data = handle.read()
             # Bytes in and out: text mode would rewrite line endings.
             text = data.decode("utf-8")
-            result = format_text(text)
+            result = format_text(text, width=args.width)
             if args.check:
                 if result != text:
                     print(f"mdtable: {name} is not formatted", file=sys.stderr)

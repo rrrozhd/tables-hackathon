@@ -1,6 +1,8 @@
 import io
 import os
 import re
+import subprocess
+import sys
 import unittest
 
 from mdtable.cli import format_text
@@ -17,6 +19,14 @@ CONVERSION = re.compile(
     r"(CSV|JSON) input:\n\n```(?:csv|json)\n(.*?)```\n\nOutput:\n\n```markdown\n(.*?)```",
     re.DOTALL,
 )
+
+WIDTH = re.compile(
+    r"Input, `notes.md`:\n\n```markdown\n(.*?)```\n\n"
+    r"Output of `python3 -m mdtable --width (\d+) notes.md`:\n\n```markdown\n(.*?)```",
+    re.DOTALL,
+)
+
+ROOT = os.path.dirname(README)
 
 
 def read_readme():
@@ -42,6 +52,21 @@ class ReadmeTest(unittest.TestCase):
                 else:
                     headers, rows = read_json(io.StringIO(data))
                 self.assertEqual(to_markdown(headers, rows) + "\n", table)
+
+    def test_width_example_shows_real_output(self):
+        examples = WIDTH.findall(read_readme())
+        self.assertEqual(len(examples), 1, "README --width example not found")
+        for source, width, output in examples:
+            with self.subTest(width=width):
+                self.assertEqual(format_text(source, width=int(width)), output)
+                result = subprocess.run(
+                    [sys.executable, "-m", "mdtable", "--width", width],
+                    input=source.encode("utf-8"),
+                    capture_output=True,
+                    cwd=ROOT,
+                )
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertEqual(result.stdout.decode("utf-8"), output)
 
     def test_readme_is_formatted(self):
         text = read_readme()
