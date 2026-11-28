@@ -119,9 +119,9 @@ Output:
 A file that cannot be read, is not valid UTF-8, or is not CSV or JSON of that
 shape is reported on stderr with exit code 2.
 
-`mdtable from-csv` always converts, even when a file named `from-csv` exists;
-to format a Markdown file with that name, run `mdtable ./from-csv` or
-`mdtable -- from-csv`. The same goes for `from-json`.
+If a file named `from-csv` exists in the current directory, `mdtable from-csv`
+formats that file as Markdown, as it always has; run the converter from another
+directory in that case. The same goes for `from-json`.
 
 ## Examples
 

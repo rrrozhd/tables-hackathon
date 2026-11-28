@@ -303,9 +303,6 @@ class ConvertCommandTest(unittest.TestCase):
         directory = tempfile.TemporaryDirectory()
         self.addCleanup(directory.cleanup)
         self.directory = directory.name
-        # A Markdown file named like the subcommand must not change what it does.
-        self.write("from-csv", MESSY)
-        self.write("from-json", MESSY)
 
     def write(self, name, data):
         path = os.path.join(self.directory, name)
@@ -342,7 +339,16 @@ class ConvertCommandTest(unittest.TestCase):
         self.check(run_in(self.directory, "from-json", "-", stdin=JSON_RAGGED), JSON_RAGGED_TABLE)
 
     def test_file_named_like_the_command_is_still_formatted(self):
-        for args in (["./from-csv"], ["--", "from-csv"], ["./from-json"], ["--", "from-json"]):
+        self.write("from-csv", MESSY)
+        self.write("from-json", MESSY)
+        for args in (
+            ["from-csv"],
+            ["from-json"],
+            ["./from-csv"],
+            ["--", "from-csv"],
+            ["./from-json"],
+            ["--", "from-json"],
+        ):
             with self.subTest(arguments=args):
                 self.check(run_in(self.directory, *args), TIDY)
 

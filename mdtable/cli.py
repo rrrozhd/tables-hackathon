@@ -104,9 +104,9 @@ def convert(command, argv):
 def main(argv=None):
     if argv is None:
         argv = sys.argv[1:]
-    # Exactly `from-csv` or `from-json` first is always a conversion; a Markdown
-    # file of that name is still reachable as ./from-csv or after --.
-    if argv and argv[0] in CONVERTERS:
+    # `from-csv` or `from-json` first is a conversion, unless a file of that
+    # name exists: then it is formatted as Markdown, as it always was.
+    if argv and argv[0] in CONVERTERS and not os.path.exists(argv[0]):
         return convert(argv[0], argv[1:])
     parser = argparse.ArgumentParser(
         prog="mdtable",
