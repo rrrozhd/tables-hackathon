@@ -29,6 +29,7 @@ def format_text(
     max_width=None,
     min_width=None,
     header=True,
+    trim=False,
     changed_lines=None,
 ):
     """Return text with every pipe table formatted and all else untouched.
@@ -40,7 +41,8 @@ def format_text(
     is cut to max_width columns ending in an ellipsis. With min_width, every
     column is padded to at least min_width columns. With header False, each
     table's first row is written as a data row and its delimiter row is
-    dropped. If changed_lines is supplied, append the 1-based header line of
+    dropped. With trim, every kind of leading and trailing whitespace (not
+    only spaces and tabs) is removed from each cell. If changed_lines is supplied, append the 1-based header line of
     each changed table.
     """
     parts = text.split("\n")
@@ -63,6 +65,7 @@ def format_text(
             max_width=max_width,
             min_width=min_width,
             header=header,
+            trim=trim,
         )
         rows = [indent + row for row in rows]
         if rows != bodies[start:end]:
@@ -212,6 +215,7 @@ def _process(
     max_width=None,
     min_width=None,
     header=True,
+    trim=False,
     json_diagnostics=False,
 ):
     """Format each path (None is stdin) and return the exit status.
@@ -221,7 +225,7 @@ def _process(
     paths). With list_unformatted, check mode prints each unformatted path to
     stdout instead of a message on stderr. With json_diagnostics, it prints
     one JSON object per unformatted table instead. width, align, max_width
-    min_width and header are passed to format_text.
+    min_width, header and trim are passed to format_text.
     """
     status = 0
     for path in paths:
@@ -242,6 +246,7 @@ def _process(
                 max_width=max_width,
                 min_width=min_width,
                 header=header,
+                trim=trim,
                 changed_lines=changed_lines,
             )
             if mode == "check":
@@ -403,6 +408,12 @@ def main(argv=None):
         help="treat each table's first row as data: write it like the other "
         "rows and leave out the delimiter row (not with --check or --write)",
     )
+    parser.add_argument(
+        "--trim",
+        action="store_true",
+        help="strip leading and trailing whitespace of every kind, such as "
+        "no-break and ideographic spaces, from cells before measuring them",
+    )
     parser.add_argument("--version", action="version", version=__version__)
     args = parser.parse_args(argv)
     if args.no_header and (args.check or args.write):
@@ -423,4 +434,5 @@ def main(argv=None):
         max_width=args.max_width,
         min_width=args.min_width,
         header=not args.no_header,
+        trim=args.trim,
     )
