@@ -92,19 +92,40 @@ does, and print their paths:
 python3 -m mdtable check --fix README.md docs
 ```
 
+Put `--` before the paths to end the options, so a file whose name starts
+with `-` is still read as a path:
+
+```sh
+python3 -m mdtable check -- -draft.md
+python3 -m mdtable check --fix -- -draft.md
+```
+
+`check` is a command only as the first argument. To format a file that is
+itself named `check`, write `python3 -m mdtable ./check` (or
+`python3 -m mdtable -- check`).
+
 | Exit code | Meaning                                                                           |
 | --------- | --------------------------------------------------------------------------------- |
 | 0         | every table is formatted, or `--fix` finished                                     |
 | 1         | a table is not formatted (without `--fix`), and no path failed                    |
 | 2         | wrong usage, or a path is missing or a file could not be read, decoded or written |
 
+Exit code 2 wins: a run with a missing path and an unformatted file exits 2,
+and still prints the unformatted file.
+
 ### pre-commit
 
-The repository defines a [pre-commit](https://pre-commit.com) hook,
-`mdtable-check`, which runs `mdtable check` on the Markdown files being
-committed and fails the commit if one is not formatted. Add it to your
-`.pre-commit-config.yaml`, with `rev` set to a tag or commit of this
-repository:
+The repository defines two [pre-commit](https://pre-commit.com) hooks for
+the Markdown files being committed:
+
+- `mdtable-check` runs `mdtable check --` and fails the commit if a table is
+  not formatted.
+- `mdtable-fix` runs `mdtable check --fix --` and rewrites those tables in
+  place. pre-commit still fails the commit when a hook changes files, so you
+  can review the changes and add them again.
+
+Add one of them to your `.pre-commit-config.yaml`, with `rev` set to a tag or
+commit of this repository:
 
 ```yaml
 repos:
@@ -112,7 +133,7 @@ repos:
     rev: main
     hooks:
       - id: mdtable-check
-        # args: [--fix]  # rewrite the files instead; pre-commit still fails the commit so you can review and re-add them
+      # - id: mdtable-fix  # rewrite the files instead of only reporting them
 ```
 
 The hook installs this repository as a package, which provides an `mdtable`
