@@ -58,6 +58,17 @@ Cut every cell wider than `N` columns to `N` columns, the last an ellipsis
 python3 -m mdtable --max-width 10 notes.md
 ```
 
+Pad every column to at least `N` columns, counting CJK text and emoji by the
+width they take (wider columns are left alone):
+
+```sh
+python3 -m mdtable --min-width 8 notes.md
+```
+
+`--min-width` works with `--width`, `--max-width`, `--align`, `--check` and
+`--write`; `--width` never narrows a column below `N`, so a width too small
+for that is exceeded.
+
 More than one file needs `--check` or `--write`. A file that cannot be read is
 reported and skipped, and the others are still handled.
 
