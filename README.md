@@ -42,6 +42,15 @@ symlink's target is rewritten rather than the link. A file that has other hard
 links is reported and left alone, because a rename would leave its other names
 on the old contents.
 
+Fit every table into a terminal or page `N` columns wide:
+
+```sh
+python3 -m mdtable --width 40 notes.md
+```
+
+`--width N` works with `--check` and `--write` too. See
+[Fitting a width](#fitting-a-width) below.
+
 More than one file needs `--check` or `--write`. A file that cannot be read is
 reported and skipped, and the others are still handled.
 
@@ -53,6 +62,130 @@ reported and skipped, and the others are still handled.
 
 Exit code 2 wins: a `--check` run that finds an unformatted file and also
 fails on another file exits 2.
+
+## Checking a tree
+
+`check` takes files and directories and reports every Markdown file whose
+tables are not formatted, one path per line on stdout:
+
+```sh
+python3 -m mdtable check README.md docs
+```
+
+A directory is searched for `*.md` and `*.markdown` files, in sorted order,
+skipping hidden directories such as `.git`. A path named on the command line
+is always checked, hidden or not and whatever its extension.
+
+Use `--format json` to print one JSON object per unformatted table on stdout, with `path`, the 1-based header `line`, `rule` (`table-format`), and `message`.
+
+Add `--fix` to rewrite those files in place instead, the same way `--write`
+does, and print their paths:
+
+```sh
+python3 -m mdtable check --fix README.md docs
+```
+
+| Exit code | Meaning                                                                           |
+| --------- | --------------------------------------------------------------------------------- |
+| 0         | every table is formatted, or `--fix` finished                                     |
+| 1         | a table is not formatted (without `--fix`), and no path failed                    |
+| 2         | wrong usage, or a path is missing or a file could not be read, decoded or written |
+
+### pre-commit
+
+The repository defines a [pre-commit](https://pre-commit.com) hook,
+`mdtable-check`, which runs `mdtable check` on the Markdown files being
+committed and fails the commit if one is not formatted. Add it to your
+`.pre-commit-config.yaml`, with `rev` set to a tag or commit of this
+repository:
+
+```yaml
+repos:
+  - repo: https://github.com/rrrozhd/tables-hackathon
+    rev: main
+    hooks:
+      - id: mdtable-check
+        # args: [--fix]  # rewrite the files instead; pre-commit still fails the commit so you can review and re-add them
+```
+
+The hook installs this repository as a package, which provides an `mdtable`
+command; `python3 -m mdtable` still works without installing anything.
+
+## Converting CSV and JSON
+
+`from-csv` and `from-json` turn data into a new table and print it to stdout.
+Each reads the file it is given, or stdin when there is none or it is `-`.
+A column whose non-empty cells are all numbers (such as `3`, `-0.5` or `1e3`)
+is right-aligned; `1,000`, `$5`, `nan` and `inf` count as text.
+
+```sh
+python3 -m mdtable from-csv prices.csv
+python3 -m mdtable from-json < prices.json
+```
+
+The first CSV record is the header. Quoted fields may hold commas, doubled
+quotes and newlines; a newline or tab inside a value (CSV, TSV or JSON)
+becomes a space, and a `|` is escaped so it stays in its cell. A short row
+gains empty cells.
+
+`from-csv` reads tab-separated values too: a file ending in `.tsv` is read as
+TSV, and `--from tsv` reads TSV from any file or stdin
+(`python3 -m mdtable from-csv --from tsv < prices.txt`). The quoting rules are
+the same, so a quoted field may hold a tab, which becomes a space in its cell;
+`--from csv` forces CSV.
+
+CSV input:
+
+```csv
+item,price,note
+Apple,1.20,"red, crisp"
+Watermelon,3.5,"says ""hi"""
+Fig,12
+```
+
+Output:
+
+```markdown
+| item       | price | note       |
+| ---------- | ----: | ---------- |
+| Apple      |  1.20 | red, crisp |
+| Watermelon |   3.5 | says "hi"  |
+| Fig        |    12 |            |
+```
+
+JSON input is a list of objects or a list of lists. With objects, every key
+seen becomes a column, in the order first seen, and a missing key is an empty
+cell. With lists, the first is the header and rows may differ in length:
+short rows gain empty cells and the header gains empty cells for long ones.
+`null` is empty, `true` and `false` are written out, and nested values are
+shown as JSON.
+
+JSON input:
+
+```json
+[
+  {"city": "Oslo", "temp": -3.5},
+  {"city": "Rome", "temp": 18, "rain": true},
+  {"city": "Lima"}
+]
+```
+
+Output:
+
+```markdown
+| city | temp | rain |
+| ---- | ---: | ---- |
+| Oslo | -3.5 |      |
+| Rome |   18 | true |
+| Lima |      |      |
+```
+
+A file that cannot be read, is not valid UTF-8, or is not CSV or JSON of that
+shape is reported on stderr with exit code 2.
+
+If a file named `from-csv` exists in the current directory, `mdtable from-csv`
+formats that file as Markdown, as it always has; run the converter from another
+directory in that case. The same goes for `from-json`.
 
 ## Examples
 
@@ -121,6 +254,53 @@ After:
 | Paris 🗼 |  2 million |
 ```
 
+## Fitting a width
+
+With `--width N`, each table is fitted so that every one of its lines takes
+at most `N` columns (counting a nested table's indent). The widest columns
+are narrowed first, and a cell that no longer fits is cut and ends in `…`.
+A cut never splits a wide character, an emoji sequence or a backslash
+escape, so a row can end up a column or so short of `N`, and the columns stay
+lined up. A table that already fits is left as it would be without
+`--width`. Each column keeps room for its alignment row (three dashes plus
+any colons), so a width too small for that is exceeded.
+
+Input, `notes.md`:
+
+```markdown
+| City | Landmark | Note |
+|---|---|---|
+| 東京 | 東京スカイツリー | 🗼 634 m, the tallest tower in Japan |
+| Paris | Tour Eiffel | 🎉 built for the 1889 World's Fair |
+| 서울 | N서울타워 | 🌄 236 m up on Namsan |
+```
+
+Output of `python3 -m mdtable --width 40 notes.md`:
+
+```markdown
+| City  | Landmark    | Note          |
+| ----- | ----------- | ------------- |
+| 東京  | 東京スカイ… | 🗼 634 m, th… |
+| Paris | Tour Eiffel | 🎉 built for… |
+| 서울  | N서울타워   | 🌄 236 m up…  |
+```
+
+Add `--align` to set each column's alignment: one letter per column, `l`
+(left), `r` (right) or `c` (centre), separated by commas. A column without a
+letter is aligned left. The alignment row shows the result (`:--`, `--:`,
+`:-:`), replacing whatever markers the table had, and it works with or
+without `--width`.
+
+Output of `python3 -m mdtable --width 40 --align l,c,r notes.md`:
+
+```markdown
+| City  |  Landmark   |          Note |
+| :---- | :---------: | ------------: |
+| 東京  | 東京スカイ… | 🗼 634 m, th… |
+| Paris | Tour Eiffel | 🎉 built for… |
+| 서울  |  N서울타워  |  🌄 236 m up… |
+```
+
 ## Limits
 
 - Display width follows Unicode's East Asian Width property, as most
@@ -134,8 +314,26 @@ After:
 ## Tests
 
 ```sh
+python3 -m unittest -v
+```
+
+The tests need Python 3.10 or newer.
+
+The tests also run every example above through the formatter and compare the
+result with its "After" or "Output" block.
+
+## Contributing
+
+You need Python 3.10 or newer. Before sending a change, run the whole test
+suite from the repository's root:
+
+```sh
 python3 -m unittest
 ```
 
-The tests also run every example above through the formatter and compare the
-result with its "After" block.
+`tests/test_readme.py` checks this README: it runs every "Before"/"After",
+CSV, JSON and `--width` example through `mdtable` and fails if the output
+differs from the block shown, and it checks that the README's own tables are
+formatted. If you change how tables are formatted, update the examples to
+match; if you add an example, use the same "Before:"/"After:" layout so it is
+checked too.

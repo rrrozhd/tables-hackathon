@@ -1,0 +1,6 @@
+- id: mdtable-check
+  name: mdtable check
+  description: Check that Markdown tables are formatted; add `args: [--fix]` to rewrite them.
+  entry: mdtable check
+  language: python
+  types: [markdown]

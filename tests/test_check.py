@@ -1,3 +1,4 @@
+import json
 import os
 import shutil
 import subprocess
@@ -62,6 +63,49 @@ class CheckTest(unittest.TestCase):
         result = run("check", hidden)
         self.assertEqual(result.returncode, 1)
         self.assertEqual(lines(result.stdout), [os.path.join(hidden, "draft.md")])
+
+    def test_json_clean_tree_has_no_diagnostics(self):
+        result = run("check", "--format", "json", CLEAN)
+        self.assertEqual((result.returncode, result.stdout, result.stderr), (0, b"", b""))
+
+    def test_json_bad_tree_reports_each_unformatted_table(self):
+        result = run("check", "--format", "json", BAD)
+        self.assertEqual(result.returncode, 1, result.stderr)
+        self.assertEqual(result.stderr, b"")
+        self.assertEqual(
+            [json.loads(line) for line in lines(result.stdout)],
+            [
+                {
+                    "path": path,
+                    "line": 3,
+                    "rule": "table-format",
+                    "message": "Table is not formatted",
+                }
+                for path in (os.path.join(BAD, "later.md"), os.path.join(BAD, "sub", "broken.md"))
+            ],
+        )
+
+    def test_json_reports_multiple_tables_in_one_file(self):
+        self.write("two.md", MESSY + b"\r\n" + TIDY + b"\r\n" + MESSY)
+        result = run("check", "--format", "json", "two.md", cwd=self.directory)
+        self.assertEqual(result.returncode, 1, result.stderr)
+        diagnostics = [json.loads(line) for line in lines(result.stdout)]
+        self.assertEqual([item["path"] for item in diagnostics], ["two.md", "two.md"])
+        self.assertEqual(
+            [item["line"] for item in diagnostics],
+            [3, 5 + MESSY.count(b"\n") + TIDY.count(b"\n")],
+        )
+
+    def test_json_keeps_path_errors_on_stderr(self):
+        absent = os.path.join(self.directory, "absent.md")
+        result = run("check", "--format", "json", absent, BAD)
+        self.assertEqual(result.returncode, 2)
+        self.assertIn(b"absent.md", result.stderr)
+        self.assertEqual(len([json.loads(line) for line in lines(result.stdout)]), 2)
+
+    def test_json_and_fix_are_mutually_exclusive(self):
+        result = run("check", "--format", "json", "--fix", BAD)
+        self.assertEqual((result.returncode, result.stdout), (2, b""))
 
     def test_hidden_file_named_directly_is_checked(self):
         hidden = os.path.join(CLEAN, ".hidden", "draft.md")
@@ -158,6 +202,39 @@ class CheckTest(unittest.TestCase):
         self.assertEqual(result.returncode, 1)
         self.assertEqual(result.stdout, b"")
         self.assertIn(b"is not formatted", result.stderr)
+
+
+class HookTest(unittest.TestCase):
+    """The pre-commit hook entry and the command it calls."""
+
+    def test_hook_runs_mdtable_check_on_markdown(self):
+        with open(os.path.join(ROOT, ".pre-commit-hooks.yaml"), encoding="utf-8") as handle:
+            hook = handle.read()
+        self.assertIn("- id: mdtable-check\n", hook)
+        self.assertIn("  entry: mdtable check\n", hook)
+        self.assertIn("  language: python\n", hook)
+        self.assertIn("  types: [markdown]\n", hook)
+
+    def test_package_provides_the_mdtable_command(self):
+        with open(os.path.join(ROOT, "pyproject.toml"), encoding="utf-8") as handle:
+            project = handle.read()
+        self.assertIn('[project.scripts]\nmdtable = "mdtable.cli:main"\n', project)
+
+    def test_console_entry_point_checks_files_given_by_the_hook(self):
+        # pre-commit appends the staged file names to the entry; the console
+        # script calls main() and exits with its result.
+        code = "import sys; from mdtable.cli import main; sys.exit(main())"
+        env = {**os.environ, "PYTHONPATH": ROOT}
+        broken = os.path.join(BAD, "sub", "broken.md")
+        ok = os.path.join(BAD, "ok.md")
+        result = subprocess.run(
+            [sys.executable, "-c", code, "check", ok, broken],
+            capture_output=True,
+            env=env,
+            stdin=subprocess.DEVNULL,
+        )
+        self.assertEqual(result.returncode, 1, result.stderr)
+        self.assertEqual(lines(result.stdout), [broken])
 
 
 if __name__ == "__main__":

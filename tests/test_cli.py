@@ -5,6 +5,7 @@ import tempfile
 import unittest
 
 from mdtable.cli import format_text
+from mdtable.format import display_width
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
@@ -263,6 +264,239 @@ class SeveralFilesTest(unittest.TestCase):
         self.assertEqual(self.read("other.md"), MESSY)
 
 
+CSV = b'name,qty,note\n"Smith, J",3,"say ""hi"""\nAda,12.5,"a | b"\n'
+CSV_TABLE = (
+    b"| name     |  qty | note     |\n"
+    b"| -------- | ---: | -------- |\n"
+    b'| Smith, J |    3 | say "hi" |\n'
+    b"| Ada      | 12.5 | a \\| b   |\n"
+)
+JSON_RAGGED = b'[["id", "name"], [1, "Ada", "extra"], [2]]'
+JSON_RAGGED_TABLE = (
+    b"|   id | name |       |\n"
+    b"| ---: | ---- | ----- |\n"
+    b"|    1 | Ada  | extra |\n"
+    b"|    2 |      |       |\n"
+)
+JSON_OBJECTS = b'[{"city": "Oslo", "temp": -3.5}, {"city": "Rome", "rain": true}]'
+JSON_OBJECTS_TABLE = (
+    b"| city | temp | rain |\n"
+    b"| ---- | ---: | ---- |\n"
+    b"| Oslo | -3.5 |      |\n"
+    b"| Rome |      | true |\n"
+)
+
+
+def run_in(directory, *args, stdin=None):
+    """Run mdtable with directory as the working directory."""
+    env = dict(os.environ, PYTHONPATH=ROOT)
+    return subprocess.run(
+        [sys.executable, "-m", "mdtable", *args],
+        input=stdin,
+        capture_output=True,
+        cwd=directory,
+        env=env,
+    )
+
+
+class ConvertCommandTest(unittest.TestCase):
+    def setUp(self):
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        self.directory = directory.name
+
+    def write(self, name, data):
+        path = os.path.join(self.directory, name)
+        with open(path, "wb") as handle:
+            handle.write(data)
+        return path
+
+    def check(self, result, stdout):
+        self.assertEqual((result.stdout, result.stderr, result.returncode), (stdout, b"", 0))
+
+    def test_csv_from_file(self):
+        self.write("data.csv", CSV)
+        self.check(run_in(self.directory, "from-csv", "data.csv"), CSV_TABLE)
+
+    def test_csv_from_stdin(self):
+        self.check(run_in(self.directory, "from-csv", stdin=CSV), CSV_TABLE)
+        self.check(run_in(self.directory, "from-csv", "-", stdin=CSV), CSV_TABLE)
+
+    def test_csv_quoted_newline_and_bom(self):
+        data = b'\xef\xbb\xbfk,v\r\n"multi\r\nline",1\r\n'
+        self.check(
+            run_in(self.directory, "from-csv", stdin=data),
+            b"| k          |    v |\n"
+            b"| ---------- | ---: |\n"
+            b"| multi line |    1 |\n",
+        )
+
+    TSV = b'item\tprice\tnote\n"tab\there"\t1.5\t"a, b"\nFig\t12\n'
+    TSV_TABLE = (
+        b"| item     | price | note |\n"
+        b"| -------- | ----: | ---- |\n"
+        b"| tab here |   1.5 | a, b |\n"
+        b"| Fig      |    12 |      |\n"
+    )
+
+    def test_tsv_with_from_flag(self):
+        self.write("data.txt", self.TSV)
+        for args, stdin in (
+            (["from-csv", "--from", "tsv"], self.TSV),
+            (["from-csv", "--from", "tsv", "-"], self.TSV),
+            (["from-csv", "--from", "tsv", "data.txt"], None),
+            (["from-csv", "data.txt", "--from=tsv"], None),
+        ):
+            with self.subTest(arguments=args):
+                # The quoted tab stays in its cell: three columns, not four.
+                self.check(run_in(self.directory, *args, stdin=stdin), self.TSV_TABLE)
+
+    def test_tsv_detected_by_extension(self):
+        self.write("data.tsv", self.TSV)
+        self.write("UPPER.TSV", self.TSV)
+        self.check(run_in(self.directory, "from-csv", "data.tsv"), self.TSV_TABLE)
+        self.check(run_in(self.directory, "from-csv", "UPPER.TSV"), self.TSV_TABLE)
+        # Without the extension or the flag the same data is CSV: the header
+        # has no comma, so it is one column.
+        self.write("data.csv", self.TSV)
+        as_csv = run_in(self.directory, "from-csv", "data.csv")
+        self.assertEqual(as_csv.returncode, 0)
+        self.assertTrue(as_csv.stdout.startswith(b"| item price note |"))
+        # --from csv overrides the extension.
+        forced = run_in(self.directory, "from-csv", "--from", "csv", "data.tsv")
+        self.assertEqual(forced.stdout, as_csv.stdout)
+
+    def test_bad_from_value_exits_2(self):
+        result = run_in(self.directory, "from-csv", "--from", "xml", stdin=b"a\n")
+        self.assertEqual((result.stdout, result.returncode), (b"", 2))
+
+    def test_json_from_file(self):
+        self.write("data.json", JSON_RAGGED)
+        self.check(run_in(self.directory, "from-json", "data.json"), JSON_RAGGED_TABLE)
+
+    def test_json_from_stdin(self):
+        self.check(run_in(self.directory, "from-json", stdin=JSON_OBJECTS), JSON_OBJECTS_TABLE)
+        self.check(run_in(self.directory, "from-json", "-", stdin=JSON_RAGGED), JSON_RAGGED_TABLE)
+
+    def test_file_named_like_the_command_is_still_formatted(self):
+        self.write("from-csv", MESSY)
+        self.write("from-json", MESSY)
+        for args in (
+            ["from-csv"],
+            ["from-json"],
+            ["./from-csv"],
+            ["--", "from-csv"],
+            ["./from-json"],
+            ["--", "from-json"],
+        ):
+            with self.subTest(arguments=args):
+                self.check(run_in(self.directory, *args), TIDY)
+
+    def test_errors_exit_2(self):
+        self.write("bad.csv", b"a,b\n\xff,1\n")
+        cases = [
+            (["from-csv", "missing.csv"], b""),
+            (["from-csv", "bad.csv"], b""),
+            (["from-csv"], b""),
+            (["from-json"], b"{"),
+            (["from-json"], b'{"a": 1}'),
+            (["from-json"], b"[]"),
+            (["from-json"], b"[1, 2]"),
+            (["from-csv", "a.csv", "b.csv"], b""),
+        ]
+        for args, stdin in cases:
+            with self.subTest(arguments=args, stdin=stdin):
+                result = run_in(self.directory, *args, stdin=stdin)
+                self.assertEqual(result.returncode, 2)
+                self.assertEqual(result.stdout, b"")
+                self.assertIn(b"mdtable", result.stderr)
+
+
+WIDE = (
+    "intro\n\n"
+    "|name|note|\n|-|-|\n"
+    "|ascii|a sentence long enough that it can never fit in forty columns|\n"
+    "|漢字|東京都の天気は晴れのち曇り、明日は雨が降るでしょう|\n"
+    "|emoji|👍🏽 thumbs and ❤️ hearts and more words to overflow|\n"
+    "\nafter\n"
+).encode()
+
+
+def table_lines(output):
+    return [line for line in output.decode().splitlines() if line.lstrip().startswith("|")]
+
+
+class WidthTest(unittest.TestCase):
+    def setUp(self):
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        self.directory = directory.name
+
+    def write(self, data):
+        path = os.path.join(self.directory, "doc.md")
+        with open(path, "wb") as handle:
+            handle.write(data)
+        return path
+
+    def test_width_40_fits_every_table_line(self):
+        result = run("--width", "40", stdin=WIDE)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        lines = table_lines(result.stdout)
+        self.assertEqual(len(lines), 5)
+        widths = {display_width(line) for line in lines}
+        self.assertEqual(len(widths), 1, lines)
+        self.assertLessEqual(widths.pop(), 40)
+        self.assertIn("…", result.stdout.decode())
+        self.assertTrue(result.stdout.startswith(b"intro\n\n"))
+        self.assertTrue(result.stdout.endswith(b"\nafter\n"))
+
+    def test_width_reads_a_file_too(self):
+        stdin = run("--width", "40", stdin=WIDE).stdout
+        self.assertEqual(run("--width", "40", self.write(WIDE)).stdout, stdin)
+
+    def test_width_wider_than_the_table_changes_nothing(self):
+        self.assertEqual(run("--width", "200", stdin=WIDE).stdout, run(stdin=WIDE).stdout)
+
+    def test_width_counts_the_indent_of_a_nested_table(self):
+        nested = b"- item\n\n" + b"\n".join(
+            b"  " + line for line in WIDE.split(b"\n")[2:7]
+        ) + b"\n"
+        result = run("--width", "40", stdin=nested)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        lines = table_lines(result.stdout)
+        self.assertEqual(len(lines), 5)
+        for line in lines:
+            self.assertTrue(line.startswith("  | "), line)
+            self.assertLessEqual(display_width(line), 40, line)
+
+    def test_width_must_be_a_positive_whole_number(self):
+        for value in ("0", "-3", "abc", "4.5"):
+            with self.subTest(value=value):
+                result = run("--width", value, stdin=WIDE)
+                self.assertEqual(result.returncode, 2)
+                self.assertEqual(result.stdout, b"")
+                self.assertIn(b"--width", result.stderr)
+
+    def test_check_with_width(self):
+        fitted = run("--width", "40", stdin=WIDE).stdout
+        self.assertEqual(run("--check", "--width", "40", stdin=fitted).returncode, 0)
+        self.assertEqual(run("--check", "--width", "40", stdin=WIDE).returncode, 1)
+        # Formatted for the default but too wide for 40 columns.
+        tidy = run(stdin=WIDE).stdout
+        self.assertEqual(run("--check", stdin=tidy).returncode, 0)
+        result = run("--check", "--width", "40", stdin=tidy)
+        self.assertEqual(result.returncode, 1)
+        self.assertIn(b"not formatted", result.stderr)
+
+    def test_write_with_width(self):
+        path = self.write(WIDE)
+        result = run("--write", "--width", "40", path)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        with open(path, "rb") as handle:
+            self.assertEqual(handle.read(), run("--width", "40", stdin=WIDE).stdout)
+        self.assertEqual(run("--write", "--width", "40", path).stdout, b"")
+
+
 class FormatTextTest(unittest.TestCase):
     def test_formatting_twice_changes_nothing(self):
         once = format_text(MESSY.decode())
@@ -278,6 +512,140 @@ class FormatTextTest(unittest.TestCase):
     def test_mixed_line_endings_are_kept(self):
         text = "one\r\ntwo\nthree\r\n"
         self.assertEqual(format_text(text), text)
+
+
+FAMILY = "\U0001F468‍\U0001F469‍\U0001F467"  # joined with zero-width joiners
+THUMBS_UP = "\U0001F44D\U0001F3FD"  # with a skin tone modifier
+UK_FLAG = "\U0001F1EC\U0001F1E7"  # two regional indicators
+HEART = "❤️"  # with an emoji variation selector
+
+TRIPS = (
+    "| Name | City | Trip | Mood |\n"
+    "|:--|---|---|--:|\n"
+    "| Aiko | 東京都千代田区丸の内一丁目 | 家族 " + FAMILY + " で富士山に登って、山頂で日の出を見ました | 😀😀😀 |\n"
+    "| Ben | London " + UK_FLAG + " | a long weekend walking the coast path from Penzance to St Ives | " + THUMBS_UP + " ok |\n"
+    "| 민준 | 서울특별시 | 친구들과 제주도 여행 🌊 바다가 정말 아름다웠어요 | " + HEART + " |\n"
+)
+
+
+class WidthEndToEndTest(unittest.TestCase):
+    """`mdtable --width N` on a table of CJK text and emoji, output in full."""
+
+    def check(self, width, expected):
+        result = run("--width", str(width), stdin=TRIPS.encode())
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.stderr, b"")
+        output = result.stdout.decode()
+        self.assertEqual(output, "".join(line + "\n" for line in expected))
+        for line in expected:
+            self.assertLessEqual(display_width(line), width, line)
+        # Every row lines up: same display width, pipes in the same columns.
+        self.assertEqual(len({display_width(line) for line in expected}), 1)
+        # The fitted table is stable under the same width, and --check agrees.
+        self.assertEqual(run("--width", str(width), stdin=result.stdout).stdout, result.stdout)
+        self.assertEqual(run("--check", "--width", str(width), stdin=result.stdout).returncode, 0)
+
+    def test_width_40(self):
+        self.check(40, [
+            "| Name | City    | Trip    |    Mood |",
+            "| :--- | ------- | ------- | ------: |",
+            "| Aiko | 東京都… | 家族…   |  😀😀😀 |",
+            "| Ben  | London… | a long… | " + THUMBS_UP + " ok |",
+            "| 민준 | 서울특… | 친구들… |       " + HEART + " |",
+        ])
+
+    def test_width_80(self):
+        self.check(80, [
+            "| Name | City                       | Trip                           |    Mood |",
+            "| :--- | -------------------------- | ------------------------------ | ------: |",
+            "| Aiko | 東京都千代田区丸の内一丁目 | 家族 " + FAMILY + " で富士山に登って…  |  😀😀😀 |",
+            "| Ben  | London " + UK_FLAG + "                  | a long weekend walking the co… | " + THUMBS_UP + " ok |",
+            "| 민준 | 서울특별시                 | 친구들과 제주도 여행 🌊 바다…  |       " + HEART + " |",
+        ])
+
+    def test_a_table_that_fits_is_unchanged(self):
+        narrow = ("| Name | Mood |\n|---|--:|\n| 東京 | 😀 " + FAMILY + " |\n").encode()
+        for width in ("40", "80"):
+            with self.subTest(width=width):
+                self.assertEqual(run("--width", width, stdin=narrow).stdout, run(stdin=narrow).stdout)
+
+
+PLACES = (
+    "| City | Landmark | Note |\n"
+    "|--:|---|:-:|\n"
+    "| 東京 | 東京スカイツリー | 🗼 634 m, the tallest tower in Japan |\n"
+    "| Paris | Tour Eiffel | 🎉 built for the 1889 World's Fair |\n"
+    "| 서울 | N서울타워 | 🌄 236 m up on Namsan |\n"
+)
+
+
+class AlignTest(unittest.TestCase):
+    def check(self, args, expected):
+        result = run(*args, stdin=PLACES.encode())
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.stderr, b"")
+        self.assertEqual(result.stdout.decode(), "".join(line + "\n" for line in expected))
+        # Every row lines up, and formatting again with the same options
+        # changes nothing, so --check agrees.
+        self.assertEqual(len({display_width(line) for line in expected}), 1)
+        self.assertEqual(run(*args, stdin=result.stdout).stdout, result.stdout)
+        self.assertEqual(run("--check", *args, stdin=result.stdout).returncode, 0)
+
+    def test_each_letter_sets_its_column_and_marker(self):
+        self.check(["--align", "l,c,r"], [
+            "| City  |     Landmark     |                                 Note |",
+            "| :---- | :--------------: | -----------------------------------: |",
+            "| 東京  | 東京スカイツリー | 🗼 634 m, the tallest tower in Japan |",
+            "| Paris |   Tour Eiffel    |   🎉 built for the 1889 World's Fair |",
+            "| 서울  |    N서울타워     |                🌄 236 m up on Namsan |",
+        ])
+
+    def test_missing_columns_are_aligned_left(self):
+        self.check(["--align", "r"], [
+            "|  City | Landmark         | Note                                 |",
+            "| ----: | :--------------- | :----------------------------------- |",
+            "|  東京 | 東京スカイツリー | 🗼 634 m, the tallest tower in Japan |",
+            "| Paris | Tour Eiffel      | 🎉 built for the 1889 World's Fair   |",
+            "|  서울 | N서울타워        | 🌄 236 m up on Namsan                |",
+        ])
+
+    def test_with_width_40(self):
+        self.check(["--width", "40", "--align", "l,c,r"], [
+            "| City  |  Landmark   |          Note |",
+            "| :---- | :---------: | ------------: |",
+            "| 東京  | 東京スカイ… | 🗼 634 m, th… |",
+            "| Paris | Tour Eiffel | 🎉 built for… |",
+            "| 서울  |  N서울타워  |  🌄 236 m up… |",
+        ])
+
+    def test_with_width_80(self):
+        self.check(["--width", "80", "--align", "C,R"], [
+            "| City  |         Landmark | Note                                 |",
+            "| :---: | ---------------: | :----------------------------------- |",
+            "| 東京  | 東京スカイツリー | 🗼 634 m, the tallest tower in Japan |",
+            "| Paris |      Tour Eiffel | 🎉 built for the 1889 World's Fair   |",
+            "| 서울  |        N서울타워 | 🌄 236 m up on Namsan                |",
+        ])
+
+    def test_extra_letters_are_ignored(self):
+        self.assertEqual(
+            run("--align", "r,r,r,c,c", stdin=PLACES.encode()).stdout,
+            run("--align", "r,r,r", stdin=PLACES.encode()).stdout,
+        )
+
+    def test_bad_spec_is_a_usage_error(self):
+        for spec in ("l,x", "", "l,,r", "left"):
+            with self.subTest(spec=spec):
+                result = run("--align", spec, stdin=PLACES.encode())
+                self.assertEqual(result.returncode, 2)
+                self.assertEqual(result.stdout, b"")
+                self.assertIn(b"--align", result.stderr)
+
+    def test_format_text_takes_align(self):
+        self.assertEqual(
+            format_text("|a|b|\n|-|-|\n|x|y|\n", align=["c", "r"]),
+            "|   a   |    b |\n| :---: | ---: |\n|   x   |    y |\n",
+        )
 
 
 if __name__ == "__main__":

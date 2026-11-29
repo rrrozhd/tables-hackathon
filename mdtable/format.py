@@ -44,23 +44,177 @@ def _pad(cell: str, width: int, marker: str) -> str:
     return cell + " " * space
 
 
-def format_table(lines: list[str]) -> list[str]:
-    """Align a header, delimiter row, and optional body, without line endings."""
+ELLIPSIS = "…"
+
+_REGIONAL_INDICATORS = range(0x1F1E6, 0x1F200)
+_EMOJI_MODIFIERS = range(0x1F3FB, 0x1F400)
+_ZWJ = "‍"
+
+
+def _hangul_kind(char: str) -> str:
+    """Return the Hangul syllable type of char ("L", "V", "T", "LV", "LVT" or "")."""
+    code = ord(char)
+    if 0x1100 <= code <= 0x115F or 0xA960 <= code <= 0xA97F:
+        return "L"
+    if 0x1160 <= code <= 0x11A7 or 0xD7B0 <= code <= 0xD7C6:
+        return "V"
+    if 0x11A8 <= code <= 0x11FF or 0xD7CB <= code <= 0xD7FB:
+        return "T"
+    if 0xAC00 <= code <= 0xD7A3:
+        return "LV" if (code - 0xAC00) % 28 == 0 else "LVT"
+    return ""
+
+
+_HANGUL_JOINS = {
+    "L": {"L", "V", "LV", "LVT"},
+    "V": {"V", "T"},
+    "LV": {"V", "T"},
+    "T": {"T"},
+    "LVT": {"T"},
+}
+
+
+def _clusters(text: str) -> list[str]:
+    """Split text into the units a terminal draws as one character.
+
+    Combining marks, format characters (zero-width joiners, variation
+    selectors, emoji tags), emoji skin tone modifiers, the character after a
+    zero-width joiner, the second of a pair of regional indicators (a flag)
+    and conjoining Hangul jamo stay with the character before them.
+    """
+    clusters: list[str] = []
+    for char in text:
+        if clusters:
+            last = clusters[-1]
+            previous = last[-1]
+            joins = (
+                unicodedata.category(char) in ("Mn", "Me", "Mc", "Cf")
+                or ord(char) in _EMOJI_MODIFIERS
+                or previous == _ZWJ
+                or (
+                    ord(char) in _REGIONAL_INDICATORS
+                    and len(last) == 1
+                    and ord(previous) in _REGIONAL_INDICATORS
+                )
+                or _hangul_kind(char) in _HANGUL_JOINS.get(_hangul_kind(previous), ())
+            )
+            if joins:
+                clusters[-1] += char
+                continue
+        clusters.append(char)
+    return clusters
+
+
+def _units(cell: str) -> list[str]:
+    """Split a cell into pieces that may not be cut apart.
+
+    A piece is one drawn character, or a backslash escape together with the
+    character it escapes, so a cut never turns an escaped pipe into a column
+    separator.
+    """
+    units: list[str] = []
+    clusters = _clusters(cell)
+    index = 0
+    while index < len(clusters):
+        unit = clusters[index]
+        if unit == "\\" and index + 1 < len(clusters):
+            index += 1
+            unit += clusters[index]
+        units.append(unit)
+        index += 1
+    return units
+
+
+def _truncate(cell: str, width: int) -> str:
+    """Cut cell to at most width columns, ending it in an ellipsis if cut."""
+    if display_width(cell) <= width:
+        return cell
+    room = width - display_width(ELLIPSIS)
+    kept = ""
+    used = 0
+    for unit in _units(cell):
+        unit_width = display_width(unit)
+        if used + unit_width > room:
+            break
+        kept += unit
+        used += unit_width
+    return kept.rstrip(" \t") + ELLIPSIS
+
+
+def _fit_widths(widths: list[int], minimums: list[int], budget: int) -> list[int]:
+    """Narrow the widest columns, one column at a time, until they fit budget.
+
+    No column goes below its minimum, so when even the minimums are wider
+    than budget the result is the minimums.
+    """
+    widths = list(widths)
+    excess = sum(widths) - budget
+    while excess > 0:
+        shrinkable = [c for c in range(len(widths)) if widths[c] > minimums[c]]
+        if not shrinkable:
+            break
+        column = max(shrinkable, key=lambda c: widths[c])
+        widths[column] -= 1
+        excess -= 1
+    return widths
+
+
+ALIGN_MARKERS = {"l": ":--", "r": "--:", "c": ":-:"}
+
+
+def format_table(
+    lines: list[str], width: int | None = None, align: list[str] | None = None
+) -> list[str]:
+    """Align a header, delimiter row, and optional body, without line endings.
+
+    With width, cells are cut (ending in an ellipsis) so each row takes at
+    most width display columns: the widest columns are narrowed first, and a
+    cut never splits a wide character, an emoji sequence or a backslash
+    escape. A column is never narrower than its delimiter needs (three
+    dashes plus any colons), so a width too small for that is exceeded.
+
+    With align, a list of "l", "r" or "c" (one per column), each column is
+    aligned left, right or centre and its delimiter shows it (":--", "--:",
+    ":-:"); columns past the end of the list are aligned left.
+    """
     rows = [_split_row(line) for line in lines]
     markers = rows[1]
     column_count = max(map(len, rows))
     markers.extend(["---"] * (column_count - len(markers)))
+    if align is not None:
+        for column in range(column_count):
+            letter = align[column] if column < len(align) else "l"
+            markers[column] = ALIGN_MARKERS[letter]
     data = [rows[0], *rows[2:]]
     for row in data:
         row.extend([""] * (column_count - len(row)))
 
+    minimums = [
+        3 + marker.startswith(":") + marker.endswith(":") for marker in markers
+    ]
+    widths = [
+        max(minimums[column], max(display_width(row[column]) for row in data))
+        for column in range(column_count)
+    ]
+    if width is not None:
+        # "| " + cells joined by " | " + " |"
+        budget = width - 3 * column_count - 1
+        widths = _fit_widths(widths, minimums, budget)
+        for column in range(column_count):
+            for row in data:
+                row[column] = _truncate(row[column], widths[column])
+            # A cut next to a wide character can leave a column one short;
+            # size it to what is left so formatting again changes nothing.
+            widths[column] = max(
+                minimums[column], max(display_width(row[column]) for row in data)
+            )
+
     for column, marker in enumerate(markers):
         left = ":" if marker.startswith(":") else ""
         right = ":" if marker.endswith(":") else ""
-        min_width = 3 + len(left) + len(right)
-        width = max(min_width, max(display_width(row[column]) for row in data))
-        markers[column] = left + "-" * (width - len(left) - len(right)) + right
+        column_width = widths[column]
+        markers[column] = left + "-" * (column_width - len(left) - len(right)) + right
         for row in data:
-            row[column] = _pad(row[column], width, marker)
+            row[column] = _pad(row[column], column_width, marker)
 
     return ["| " + " | ".join(row) + " |" for row in rows]

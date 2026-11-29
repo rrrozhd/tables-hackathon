@@ -1,0 +1,26 @@
+# Changelog
+
+## 2026-11-29
+
+### Added
+
+- `--align l,r,c` sets each column's alignment, one letter per column
+  (`l` left, `r` right, `c` center); columns without a letter are
+  left-aligned.
+
+## 2026-11-28
+
+### Added
+
+- `from-csv` and `from-json` turn CSV or JSON data into a new Markdown table
+  and print it to stdout. A column whose cells are all numbers is
+  right-aligned.
+- `from-csv` reads TSV too: a `.tsv` file is detected, and `--from tsv`
+  reads TSV from any file or stdin. A quoted field may hold a tab.
+- `--width N` fits every table into `N` columns: the widest columns are
+  narrowed first and a cell that no longer fits is cut and ends in `…`,
+  keeping CJK text and emoji lined up. It works with `--check` and `--write`
+  too.
+- `check --fix` rewrites the Markdown files whose tables are not formatted,
+  in place, instead of only reporting them. A pre-commit hook,
+  `mdtable-check`, runs `mdtable check` on committed Markdown files.
