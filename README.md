@@ -76,6 +76,8 @@ A directory is searched for `*.md` and `*.markdown` files, in sorted order,
 skipping hidden directories such as `.git`. A path named on the command line
 is always checked, hidden or not and whatever its extension.
 
+Use `--format json` to print one JSON object per unformatted table on stdout, with `path`, the 1-based header `line`, `rule` (`table-format`), and `message`.
+
 Add `--fix` to rewrite those files in place instead, the same way `--write`
 does, and print their paths:
 

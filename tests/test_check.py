@@ -1,3 +1,4 @@
+import json
 import os
 import shutil
 import subprocess
@@ -62,6 +63,49 @@ class CheckTest(unittest.TestCase):
         result = run("check", hidden)
         self.assertEqual(result.returncode, 1)
         self.assertEqual(lines(result.stdout), [os.path.join(hidden, "draft.md")])
+
+    def test_json_clean_tree_has_no_diagnostics(self):
+        result = run("check", "--format", "json", CLEAN)
+        self.assertEqual((result.returncode, result.stdout, result.stderr), (0, b"", b""))
+
+    def test_json_bad_tree_reports_each_unformatted_table(self):
+        result = run("check", "--format", "json", BAD)
+        self.assertEqual(result.returncode, 1, result.stderr)
+        self.assertEqual(result.stderr, b"")
+        self.assertEqual(
+            [json.loads(line) for line in lines(result.stdout)],
+            [
+                {
+                    "path": path,
+                    "line": 3,
+                    "rule": "table-format",
+                    "message": "Table is not formatted",
+                }
+                for path in (os.path.join(BAD, "later.md"), os.path.join(BAD, "sub", "broken.md"))
+            ],
+        )
+
+    def test_json_reports_multiple_tables_in_one_file(self):
+        self.write("two.md", MESSY + b"\r\n" + TIDY + b"\r\n" + MESSY)
+        result = run("check", "--format", "json", "two.md", cwd=self.directory)
+        self.assertEqual(result.returncode, 1, result.stderr)
+        diagnostics = [json.loads(line) for line in lines(result.stdout)]
+        self.assertEqual([item["path"] for item in diagnostics], ["two.md", "two.md"])
+        self.assertEqual(
+            [item["line"] for item in diagnostics],
+            [3, 5 + MESSY.count(b"\n") + TIDY.count(b"\n")],
+        )
+
+    def test_json_keeps_path_errors_on_stderr(self):
+        absent = os.path.join(self.directory, "absent.md")
+        result = run("check", "--format", "json", absent, BAD)
+        self.assertEqual(result.returncode, 2)
+        self.assertIn(b"absent.md", result.stderr)
+        self.assertEqual(len([json.loads(line) for line in lines(result.stdout)]), 2)
+
+    def test_json_and_fix_are_mutually_exclusive(self):
+        result = run("check", "--format", "json", "--fix", BAD)
+        self.assertEqual((result.returncode, result.stdout), (2, b""))
 
     def test_hidden_file_named_directly_is_checked(self):
         hidden = os.path.join(CLEAN, ".hidden", "draft.md")
