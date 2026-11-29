@@ -174,6 +174,7 @@ def format_table(
     width: int | None = None,
     align: list[str] | None = None,
     max_width: int | None = None,
+    header: bool = True,
 ) -> list[str]:
     """Align a header, delimiter row, and optional body, without line endings.
 
@@ -192,6 +193,10 @@ def format_table(
     ellipsis; a wide character or emoji sequence that would straddle the cut
     is dropped whole, leaving the cell one column short. This happens before
     width is applied.
+
+    With header False, the first row is laid out as a data row and the
+    delimiter row is left out of the result. Its markers still set each
+    column's alignment, but no longer hold a column at three dashes or more.
     """
     rows = [_split_row(line) for line in lines]
     markers = rows[1]
@@ -207,9 +212,12 @@ def format_table(
         if max_width is not None:
             row[:] = [_truncate(cell, max_width, strip=False) for cell in row]
 
-    minimums = [
-        3 + marker.startswith(":") + marker.endswith(":") for marker in markers
-    ]
+    if header:
+        minimums = [
+            3 + marker.startswith(":") + marker.endswith(":") for marker in markers
+        ]
+    else:
+        minimums = [1] * column_count
     widths = [
         max(minimums[column], max(display_width(row[column]) for row in data))
         for column in range(column_count)
@@ -235,4 +243,4 @@ def format_table(
         for row in data:
             row[column] = _pad(row[column], column_width, marker)
 
-    return ["| " + " | ".join(row) + " |" for row in rows]
+    return ["| " + " | ".join(row) + " |" for row in (rows if header else data)]

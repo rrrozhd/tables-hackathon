@@ -58,6 +58,15 @@ Cut every cell wider than `N` columns to `N` columns, the last an ellipsis
 python3 -m mdtable --max-width 10 notes.md
 ```
 
+Treat each table's first row as data, writing it like the other rows and
+leaving out the delimiter row (`| --- |`), so the result is no longer a
+Markdown table; it works with `--width`, `--max-width` and `--align`, but not
+with `--check` or `--write`:
+
+```sh
+python3 -m mdtable --no-header --width 40 notes.md
+```
+
 More than one file needs `--check` or `--write`. A file that cannot be read is
 reported and skipped, and the others are still handled.
 

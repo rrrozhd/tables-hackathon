@@ -21,14 +21,18 @@ from .tables import find_tables
 CONVERTERS = {"from-csv": "CSV", "from-json": "JSON"}
 
 
-def format_text(text, width=None, align=None, *, max_width=None, changed_lines=None):
+def format_text(
+    text, width=None, align=None, *, max_width=None, header=True, changed_lines=None
+):
     """Return text with every pipe table formatted and all else untouched.
 
     With width, each table is fitted so its lines, indent included, take at
     most width columns where its columns' minimums allow. With align, a list
     of "l", "r" or "c", each table's columns are aligned that way (see
     format_table). With max_width, every cell wider than max_width columns
-    is cut to max_width columns ending in an ellipsis. If changed_lines is supplied, append the 1-based header
+    is cut to max_width columns ending in an ellipsis. With header False,
+    each table's first row is written as a data row and its delimiter row is
+    dropped. If changed_lines is supplied, append the 1-based header
     line of each changed table.
     """
     parts = text.split("\n")
@@ -36,21 +40,29 @@ def format_text(text, width=None, align=None, *, max_width=None, changed_lines=N
     bodies = [part[:-1] if part.endswith("\r") else part for part in parts]
     endings = [part[len(body):] + "\n" for part, body in zip(parts, bodies)]
     endings[-1] = endings[-1][:-1]  # nothing follows the last newline
-    for start, end in find_tables(bodies):
+    changed = []
+    # Last table first: without a header a table loses its delimiter row,
+    # which would shift the line numbers of every table after it.
+    for start, end in reversed(find_tables(bodies)):
         # format_table drops leading spaces; put the header's back so a table
         # nested under a list item stays in it.
-        header = bodies[start]
-        indent = header[: len(header) - len(header.lstrip(" "))]
+        first = bodies[start]
+        indent = first[: len(first) - len(first.lstrip(" "))]
         rows = format_table(
             bodies[start:end],
             width=None if width is None else max(1, width - len(indent)),
             align=align,
             max_width=max_width,
+            header=header,
         )
         rows = [indent + row for row in rows]
-        if changed_lines is not None and rows != bodies[start:end]:
-            changed_lines.append(start + 1)
+        if rows != bodies[start:end]:
+            changed.append(start + 1)
         bodies[start:end] = rows
+        if not header:
+            del endings[start + 1]  # the delimiter row's
+    if changed_lines is not None:
+        changed_lines.extend(reversed(changed))
     return "".join(body + ending for body, ending in zip(bodies, endings))
 
 
@@ -189,6 +201,7 @@ def _process(
     align=None,
     *,
     max_width=None,
+    header=True,
     json_diagnostics=False,
 ):
     """Format each path (None is stdin) and return the exit status.
@@ -197,8 +210,8 @@ def _process(
     are not formatted) or "write" (rewrite them in place and print their
     paths). With list_unformatted, check mode prints each unformatted path to
     stdout instead of a message on stderr. With json_diagnostics, it prints
-    one JSON object per unformatted table instead. width, align and
-    max_width are passed to format_text.
+    one JSON object per unformatted table instead. width, align, max_width
+    and header are passed to format_text.
     """
     status = 0
     for path in paths:
@@ -217,6 +230,7 @@ def _process(
                 width=width,
                 align=align,
                 max_width=max_width,
+                header=header,
                 changed_lines=changed_lines,
             )
             if mode == "check":
@@ -366,8 +380,18 @@ def main(argv=None):
         help="align columns: l, r or c per column, comma-separated "
         "(e.g. l,r,c); columns not listed are aligned left",
     )
+    parser.add_argument(
+        "--no-header",
+        action="store_true",
+        help="treat each table's first row as data: write it like the other "
+        "rows and leave out the delimiter row (not with --check or --write)",
+    )
     parser.add_argument("--version", action="version", version=__version__)
     args = parser.parse_args(argv)
+    if args.no_header and (args.check or args.write):
+        # The result is no longer a Markdown table, so it cannot be checked
+        # or written back and formatted again.
+        parser.error("--no-header cannot be used with --check or --write")
     if args.write and not args.files:
         parser.error("--write needs at least one FILE")
     if len(args.files) > 1 and not (args.check or args.write):
@@ -380,4 +404,5 @@ def main(argv=None):
         width=args.width,
         align=args.align,
         max_width=args.max_width,
+        header=not args.no_header,
     )
