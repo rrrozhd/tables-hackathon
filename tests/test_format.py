@@ -252,6 +252,57 @@ class MaxWidthTests(unittest.TestCase):
         self.assertEqual(format_table(MIXED, max_width=None), format_table(MIXED))
 
 
+class MinWidthTests(unittest.TestCase):
+    def widths(self, result):
+        """Return each column's width, read from the delimiter row."""
+        return [len(cell) for cell in _split_row(result[1])]
+
+    def test_narrow_columns_are_padded_to_n(self):
+        result = format_table(["a|bb", "-|-", "x|y"], min_width=6)
+        self.assertEqual(
+            result,
+            ["| a      | bb     |",
+             "| ------ | ------ |",
+             "| x      | y      |"],
+        )
+
+    def test_wider_columns_are_unchanged(self):
+        source = ["a|a long header", "-|-", "x|y"]
+        result = format_table(source, min_width=5)
+        self.assertEqual(self.widths(result), [5, 13])
+        self.assertEqual(_split_row(result[0])[1], "a long header")
+
+    def test_cjk_and_emoji_count_display_columns(self):
+        source = ["City|Icon", "-|-:", "東京|🗼", FAMILY + "|x"]
+        result = format_table(source, min_width=8)
+        self.assertEqual(len({display_width(row) for row in result}), 1, result)
+        self.assertEqual(result[2], "| 東京     |       🗼 |")
+        self.assertEqual(result[3], "| " + FAMILY + "   |        x |")
+
+    def test_alignment_markers_fill_the_column(self):
+        result = format_table(["a|b|c", ":-|:-:|-:", "x|y|z"], min_width=5)
+        self.assertEqual(result[1], "| :---- | :---: | ----: |")
+        self.assertEqual(result[2], "| x     |   y   |     z |")
+
+    def test_width_never_narrows_below_n(self):
+        source = ["a|b", "-|-", "x" * 30 + "|" + "y" * 30]
+        result = format_table(source, width=20, min_width=12)
+        self.assertEqual(self.widths(result), [12, 12])
+        self.assertEqual(format_table(source, width=40, min_width=12)[2],
+                         "| xxxxxxxxxxxxxxx… | yyyyyyyyyyyyyyyy… |")
+
+    def test_works_with_max_width(self):
+        result = format_table(["a|b", "-|-", "abcdefgh|y"], max_width=4, min_width=6)
+        self.assertEqual(result[2], "| abc…   | y      |")
+
+    def test_formatting_again_changes_nothing(self):
+        result = format_table(MIXED, min_width=9)
+        self.assertEqual(format_table(result, min_width=9), result)
+
+    def test_none_is_the_default(self):
+        self.assertEqual(format_table(MIXED, min_width=None), format_table(MIXED))
+
+
 class AlignTests(unittest.TestCase):
     def test_align_replaces_markers_and_pads(self):
         source = ["|a|bb|c|", "|--:|:-:|-|", "|1|2|3|"]

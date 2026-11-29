@@ -21,15 +21,18 @@ from .tables import find_tables
 CONVERTERS = {"from-csv": "CSV", "from-json": "JSON"}
 
 
-def format_text(text, width=None, align=None, *, max_width=None, changed_lines=None):
+def format_text(
+    text, width=None, align=None, *, max_width=None, min_width=None, changed_lines=None
+):
     """Return text with every pipe table formatted and all else untouched.
 
     With width, each table is fitted so its lines, indent included, take at
     most width columns where its columns' minimums allow. With align, a list
     of "l", "r" or "c", each table's columns are aligned that way (see
     format_table). With max_width, every cell wider than max_width columns
-    is cut to max_width columns ending in an ellipsis. If changed_lines is supplied, append the 1-based header
-    line of each changed table.
+    is cut to max_width columns ending in an ellipsis. With min_width, every
+    column is padded to at least min_width columns. If changed_lines is
+    supplied, append the 1-based header line of each changed table.
     """
     parts = text.split("\n")
     # Each line keeps its own ending ("\n", "\r\n" or none) so it can be put back.
@@ -46,6 +49,7 @@ def format_text(text, width=None, align=None, *, max_width=None, changed_lines=N
             width=None if width is None else max(1, width - len(indent)),
             align=align,
             max_width=max_width,
+            min_width=min_width,
         )
         rows = [indent + row for row in rows]
         if changed_lines is not None and rows != bodies[start:end]:
@@ -189,6 +193,7 @@ def _process(
     align=None,
     *,
     max_width=None,
+    min_width=None,
     json_diagnostics=False,
 ):
     """Format each path (None is stdin) and return the exit status.
@@ -197,8 +202,8 @@ def _process(
     are not formatted) or "write" (rewrite them in place and print their
     paths). With list_unformatted, check mode prints each unformatted path to
     stdout instead of a message on stderr. With json_diagnostics, it prints
-    one JSON object per unformatted table instead. width, align and
-    max_width are passed to format_text.
+    one JSON object per unformatted table instead. width, align, max_width
+    and min_width are passed to format_text.
     """
     status = 0
     for path in paths:
@@ -217,6 +222,7 @@ def _process(
                 width=width,
                 align=align,
                 max_width=max_width,
+                min_width=min_width,
                 changed_lines=changed_lines,
             )
             if mode == "check":
@@ -360,6 +366,12 @@ def main(argv=None):
         help="cut every cell wider than N columns to N, ending in …",
     )
     parser.add_argument(
+        "--min-width",
+        type=_positive_int,
+        metavar="N",
+        help="pad every column to at least N columns",
+    )
+    parser.add_argument(
         "--align",
         type=_alignments,
         metavar="SPEC",
@@ -380,4 +392,5 @@ def main(argv=None):
         width=args.width,
         align=args.align,
         max_width=args.max_width,
+        min_width=args.min_width,
     )

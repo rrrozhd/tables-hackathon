@@ -4,6 +4,8 @@
 
 ### Added
 
+- `--min-width N` pads every column to at least `N` columns; wider columns
+  are left alone. CJK text and emoji are measured by display width.
 - `--max-width N` cuts every cell wider than `N` columns to `N` columns,
   ending in `…`; shorter cells are left alone. CJK text and emoji are
   measured by display width and never split.
