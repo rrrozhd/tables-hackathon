@@ -346,6 +346,7 @@ Output of `python3 -m mdtable --max-width 10 notes.md`:
 
 ```sh
 python3 -m unittest -v
+python3 -m unittest tests.test_format
 ```
 
 The tests need Python 3.10 or newer.
