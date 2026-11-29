@@ -303,6 +303,61 @@ class MinWidthTests(unittest.TestCase):
         self.assertEqual(format_table(MIXED, min_width=None), format_table(MIXED))
 
 
+class PadTests(unittest.TestCase):
+    def test_one_is_the_default(self):
+        self.assertEqual(format_table(MIXED, pad=1), format_table(MIXED))
+
+    def test_zero_leaves_no_spaces_around_cells(self):
+        self.assertEqual(
+            format_table(["a|bb", ":-|-:", "東京|🗼"]),
+            ["| a    |   bb |", "| :--- | ---: |", "| 東京 |   🗼 |"],
+        )
+        self.assertEqual(
+            format_table(["a|bb", ":-|-:", "東京|🗼"], pad=0),
+            ["|a   |  bb|", "|:---|---:|", "|東京|  🗼|"],
+        )
+
+    def test_three_spaces_each_side(self):
+        self.assertEqual(
+            format_table(["a|bb", ":-|-:", "東京|🗼"], pad=3),
+            ["|   a      |     bb   |",
+             "|   :---   |   ---:   |",
+             "|   東京   |     🗼   |"],
+        )
+
+    def test_cjk_and_emoji_stay_aligned(self):
+        for pad in (0, 3):
+            with self.subTest(pad=pad):
+                result = format_table(MIXED, pad=pad)
+                self.assertEqual(len({display_width(row) for row in result}), 1, result)
+
+    def test_width_counts_the_padding(self):
+        source = ["a|b", "-|-", "東京都千代田区丸の内|🗼 a long note about the tower"]
+        for pad in (0, 3):
+            for width in (40, 80):
+                with self.subTest(pad=pad, width=width):
+                    result = format_table(source, width=width, pad=pad)
+                    widths = {display_width(row) for row in result}
+                    self.assertEqual(len(widths), 1, result)
+                    self.assertLessEqual(widths.pop(), width)
+        self.assertEqual(
+            format_table(source, width=20, pad=0)[2], "|東京都…|🗼 a lon…|"
+        )
+        self.assertEqual(
+            format_table(source, width=30, pad=3)[2], "|   東京都…   |   🗼 a lo…   |"
+        )
+
+    def test_formatting_again_changes_nothing(self):
+        for pad in (0, 3):
+            with self.subTest(pad=pad):
+                result = format_table(MIXED, pad=pad)
+                self.assertEqual(format_table(result, pad=pad), result)
+
+    def test_negative_is_rejected(self):
+        with self.assertRaises(ValueError):
+            format_table(MIXED, pad=-1)
+
+
 class AlignTests(unittest.TestCase):
     def test_align_replaces_markers_and_pads(self):
         source = ["|a|bb|c|", "|--:|:-:|-|", "|1|2|3|"]

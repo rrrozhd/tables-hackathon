@@ -69,6 +69,14 @@ python3 -m mdtable --min-width 8 notes.md
 `--write`; `--width` never narrows a column below `N`, so a width too small
 for that is exceeded.
 
+Put `N` spaces on each side of every cell instead of one (`--pad 0` leaves
+none); it works with every other option, and `--width` counts the spaces.
+See [Padding cells](#padding-cells):
+
+```sh
+python3 -m mdtable --pad 0 notes.md
+```
+
 Treat each table's first row as data, writing it like the other rows and
 leaving out the delimiter row (`| --- |`), so the result is no longer a
 Markdown table; it works with `--width`, `--max-width`, `--min-width` and
@@ -358,6 +366,24 @@ Output of `python3 -m mdtable --max-width 10 notes.md`:
 | 서울  | N서울타워  | 🌄 236 m … |
 ```
 
+## Padding cells
+
+`--pad N` sets how many spaces sit between each cell and the pipes on either
+side; the default is 1. `N` may be 0 but not negative. The alignment row is
+padded the same way, and `--check` compares against the same padding. With
+`--width`, the padding counts toward the width, so wider padding leaves less
+room for the cells.
+
+Output of `python3 -m mdtable --pad 0 notes.md`:
+
+```markdown
+|City |Landmark        |Note                                |
+|-----|----------------|------------------------------------|
+|東京 |東京スカイツリー|🗼 634 m, the tallest tower in Japan|
+|Paris|Tour Eiffel     |🎉 built for the 1889 World's Fair  |
+|서울 |N서울타워       |🌄 236 m up on Namsan               |
+```
+
 ## Limits
 
 - Display width follows Unicode's East Asian Width property, as most
@@ -390,7 +416,7 @@ python3 -m unittest
 ```
 
 `tests/test_readme.py` checks this README: it runs every "Before"/"After",
-CSV, JSON, `--width`, `--align` and `--max-width` example through `mdtable` and fails if the output
+CSV, JSON, `--width`, `--align`, `--max-width` and `--pad` example through `mdtable` and fails if the output
 differs from the block shown, and it checks that the README's own tables are
 formatted. If you change how tables are formatted, update the examples to
 match; if you add an example, use the same "Before:"/"After:" layout so it is

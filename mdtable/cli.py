@@ -30,6 +30,7 @@ def format_text(
     min_width=None,
     header=True,
     changed_lines=None,
+    pad=1,
 ):
     """Return text with every pipe table formatted and all else untouched.
 
@@ -40,8 +41,9 @@ def format_text(
     is cut to max_width columns ending in an ellipsis. With min_width, every
     column is padded to at least min_width columns. With header False, each
     table's first row is written as a data row and its delimiter row is
-    dropped. If changed_lines is supplied, append the 1-based header line of
-    each changed table.
+    dropped. pad is the number of spaces on each side of every cell
+    (default 1). If changed_lines is supplied, append the 1-based header
+    line of each changed table.
     """
     parts = text.split("\n")
     # Each line keeps its own ending ("\n", "\r\n" or none) so it can be put back.
@@ -63,6 +65,7 @@ def format_text(
             max_width=max_width,
             min_width=min_width,
             header=header,
+            pad=pad,
         )
         rows = [indent + row for row in rows]
         if rows != bodies[start:end]:
@@ -102,6 +105,17 @@ def _positive_int(value):
         raise argparse.ArgumentTypeError(f"{value!r} is not a whole number")
     if number <= 0:
         raise argparse.ArgumentTypeError(f"must be at least 1, not {number}")
+    return number
+
+
+def _non_negative_int(value):
+    """argparse type: a whole number of spaces, 0 or more."""
+    try:
+        number = int(value)
+    except ValueError:
+        raise argparse.ArgumentTypeError(f"{value!r} is not a whole number")
+    if number < 0:
+        raise argparse.ArgumentTypeError(f"must be 0 or more, not {number}")
     return number
 
 
@@ -213,6 +227,7 @@ def _process(
     min_width=None,
     header=True,
     json_diagnostics=False,
+    pad=1,
 ):
     """Format each path (None is stdin) and return the exit status.
 
@@ -220,8 +235,8 @@ def _process(
     are not formatted) or "write" (rewrite them in place and print their
     paths). With list_unformatted, check mode prints each unformatted path to
     stdout instead of a message on stderr. With json_diagnostics, it prints
-    one JSON object per unformatted table instead. width, align, max_width
-    min_width and header are passed to format_text.
+    one JSON object per unformatted table instead. width, align, max_width,
+    min_width, header and pad are passed to format_text.
     """
     status = 0
     for path in paths:
@@ -243,6 +258,7 @@ def _process(
                 min_width=min_width,
                 header=header,
                 changed_lines=changed_lines,
+                pad=pad,
             )
             if mode == "check":
                 if result != text:
@@ -403,6 +419,13 @@ def main(argv=None):
         help="treat each table's first row as data: write it like the other "
         "rows and leave out the delimiter row (not with --check or --write)",
     )
+    parser.add_argument(
+        "--pad",
+        type=_non_negative_int,
+        default=1,
+        metavar="N",
+        help="put N spaces on each side of every cell (default: 1)",
+    )
     parser.add_argument("--version", action="version", version=__version__)
     args = parser.parse_args(argv)
     if args.no_header and (args.check or args.write):
@@ -423,4 +446,5 @@ def main(argv=None):
         max_width=args.max_width,
         min_width=args.min_width,
         header=not args.no_header,
+        pad=args.pad,
     )
