@@ -648,5 +648,56 @@ class AlignTest(unittest.TestCase):
         )
 
 
+class MaxWidthTest(unittest.TestCase):
+    def test_cuts_long_cells_to_n_columns(self):
+        result = run("--max-width", "8", stdin=PLACES.encode())
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.stdout.decode(), (
+            "|  City | Landmark |   Note   |\n"
+            "| ----: | -------- | :------: |\n"
+            "|  東京 | 東京ス…  | 🗼 634 … |\n"
+            "| Paris | Tour Ei… | 🎉 buil… |\n"
+            "|  서울 | N서울타… | 🌄 236 … |\n"
+        ))
+        self.assertEqual(run("--max-width", "8", stdin=result.stdout).stdout, result.stdout)
+        self.assertEqual(
+            run("--check", "--max-width", "8", stdin=result.stdout).returncode, 0
+        )
+        self.assertEqual(
+            run("--check", "--max-width", "8", stdin=PLACES.encode()).returncode, 1
+        )
+
+    def test_wider_than_every_cell_changes_nothing(self):
+        self.assertEqual(
+            run("--max-width", "80", stdin=PLACES.encode()).stdout,
+            run(stdin=PLACES.encode()).stdout,
+        )
+
+    def test_with_width_and_align(self):
+        result = run(
+            "--max-width", "10", "--width", "30", "--align", "l,c,r",
+            stdin=PLACES.encode(),
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        lines = result.stdout.decode().splitlines()
+        self.assertEqual(len({display_width(line) for line in lines}), 1, lines)
+        self.assertLessEqual(display_width(lines[0]), 30)
+        self.assertEqual(lines[1].split(" ")[1], ":----")
+
+    def test_must_be_a_positive_whole_number(self):
+        for value in ("0", "-3", "abc", "4.5"):
+            with self.subTest(value=value):
+                result = run("--max-width", value, stdin=PLACES.encode())
+                self.assertEqual(result.returncode, 2)
+                self.assertEqual(result.stdout, b"")
+                self.assertIn(b"--max-width", result.stderr)
+
+    def test_format_text_takes_max_width(self):
+        self.assertEqual(
+            format_text("|a|b|\n|-|-|\n|abcdef|xy|\n", max_width=4),
+            "| a    | b   |\n| ---- | --- |\n| abc… | xy  |\n",
+        )
+
+
 if __name__ == "__main__":
     unittest.main()

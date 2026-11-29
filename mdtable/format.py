@@ -125,8 +125,13 @@ def _units(cell: str) -> list[str]:
     return units
 
 
-def _truncate(cell: str, width: int) -> str:
-    """Cut cell to at most width columns, ending it in an ellipsis if cut."""
+def _truncate(cell: str, width: int, strip: bool = True) -> str:
+    """Cut cell to at most width columns, ending it in an ellipsis if cut.
+
+    With strip, spaces left before the ellipsis are dropped; without it, a
+    cut cell takes exactly width columns unless a wide character or emoji
+    sequence would straddle the cut, which leaves it one column short.
+    """
     if display_width(cell) <= width:
         return cell
     room = width - display_width(ELLIPSIS)
@@ -138,7 +143,9 @@ def _truncate(cell: str, width: int) -> str:
             break
         kept += unit
         used += unit_width
-    return kept.rstrip(" \t") + ELLIPSIS
+    if strip:
+        kept = kept.rstrip(" \t")
+    return kept + ELLIPSIS
 
 
 def _fit_widths(widths: list[int], minimums: list[int], budget: int) -> list[int]:
@@ -163,7 +170,10 @@ ALIGN_MARKERS = {"l": ":--", "r": "--:", "c": ":-:"}
 
 
 def format_table(
-    lines: list[str], width: int | None = None, align: list[str] | None = None
+    lines: list[str],
+    width: int | None = None,
+    align: list[str] | None = None,
+    max_width: int | None = None,
 ) -> list[str]:
     """Align a header, delimiter row, and optional body, without line endings.
 
@@ -176,6 +186,12 @@ def format_table(
     With align, a list of "l", "r" or "c" (one per column), each column is
     aligned left, right or centre and its delimiter shows it (":--", "--:",
     ":-:"); columns past the end of the list are aligned left.
+
+    With max_width, every cell (header included) wider than max_width
+    display columns is cut to max_width columns, the last of them an
+    ellipsis; a wide character or emoji sequence that would straddle the cut
+    is dropped whole, leaving the cell one column short. This happens before
+    width is applied.
     """
     rows = [_split_row(line) for line in lines]
     markers = rows[1]
@@ -188,6 +204,8 @@ def format_table(
     data = [rows[0], *rows[2:]]
     for row in data:
         row.extend([""] * (column_count - len(row)))
+        if max_width is not None:
+            row[:] = [_truncate(cell, max_width, strip=False) for cell in row]
 
     minimums = [
         3 + marker.startswith(":") + marker.endswith(":") for marker in markers
