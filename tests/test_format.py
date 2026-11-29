@@ -190,6 +190,68 @@ class WidthTests(unittest.TestCase):
         )
 
 
+class MaxWidthTests(unittest.TestCase):
+    def cells(self, cell, n):
+        """Format a one-column table holding cell; return the cut cell."""
+        result = format_table(["h", "-", cell], max_width=n)
+        return _split_row(result[2])[0]
+
+    def test_long_cell_becomes_exactly_n_columns_ending_in_ellipsis(self):
+        cut = self.cells("abcdefghij", 5)
+        self.assertEqual(cut, "abcd…")
+        self.assertEqual(display_width(cut), 5)
+
+    def test_cell_of_exactly_n_is_unchanged(self):
+        self.assertEqual(self.cells("abcde", 5), "abcde")
+
+    def test_shorter_cell_is_unchanged(self):
+        self.assertEqual(self.cells("abc", 5), "abc")
+
+    def test_space_before_the_cut_is_kept_so_the_cell_is_n_wide(self):
+        cut = self.cells("ab cdefgh", 4)
+        self.assertEqual(cut, "ab …")
+        self.assertEqual(display_width(cut), 4)
+
+    def test_header_is_cut_too(self):
+        result = format_table(["a long header", "-", "x"], max_width=6)
+        self.assertEqual(result[0], "| a lon… |")
+
+    def test_cjk_counts_display_columns(self):
+        # 東京スカイツリー is 16 columns; 7 columns fit three characters and …
+        self.assertEqual(self.cells("東京スカイツリー", 7), "東京ス…")
+        # A wide character is never split, so an even cut leaves one short.
+        cut = self.cells("東京スカイツリー", 8)
+        self.assertEqual(cut, "東京ス…")
+        self.assertEqual(display_width(cut), 7)
+        self.assertEqual(self.cells("東京", 4), "東京")
+
+    def test_emoji_sequences_are_never_split(self):
+        self.assertEqual(self.cells("🎉 built for", 6), "🎉 bu…")
+        # FAMILY counts as its three emoji, six columns, and is kept whole.
+        self.assertEqual(self.cells(FAMILY + FAMILY + "x", 7), FAMILY + "…")
+        self.assertEqual(self.cells(FAMILY + "x", 4), "…")
+        self.assertEqual(self.cells("ab" + FAMILY, 3), "ab…")
+
+    def test_escaped_pipe_is_never_split(self):
+        self.assertEqual(self.cells("a\\|bcdef", 4), "a\\|…")
+        self.assertEqual(self.cells("ab\\|cdef", 4), "ab…")
+
+    def test_rows_stay_lined_up_and_formatting_again_changes_nothing(self):
+        source = ["City|Note", ":-|-:", "東京|🗼 634 m, the tallest", "Paris|short"]
+        result = format_table(source, max_width=9)
+        self.assertEqual(len({display_width(row) for row in result}), 1, result)
+        self.assertEqual(format_table(result, max_width=9), result)
+
+    def test_works_with_width(self):
+        source = ["a|b", "-|-", "x" * 30 + "|" + "y" * 30]
+        result = format_table(source, width=20, max_width=10)
+        self.assertEqual(result[2], "| xxxxx… | yyyyyy… |")
+        self.assertLessEqual(display_width(result[2]), 20)
+
+    def test_none_is_the_default(self):
+        self.assertEqual(format_table(MIXED, max_width=None), format_table(MIXED))
+
+
 class AlignTests(unittest.TestCase):
     def test_align_replaces_markers_and_pads(self):
         source = ["|a|bb|c|", "|--:|:-:|-|", "|1|2|3|"]
