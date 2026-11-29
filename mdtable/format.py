@@ -159,7 +159,12 @@ def _fit_widths(widths: list[int], minimums: list[int], budget: int) -> list[int
     return widths
 
 
-def format_table(lines: list[str], width: int | None = None) -> list[str]:
+ALIGN_MARKERS = {"l": ":--", "r": "--:", "c": ":-:"}
+
+
+def format_table(
+    lines: list[str], width: int | None = None, align: list[str] | None = None
+) -> list[str]:
     """Align a header, delimiter row, and optional body, without line endings.
 
     With width, cells are cut (ending in an ellipsis) so each row takes at
@@ -167,11 +172,19 @@ def format_table(lines: list[str], width: int | None = None) -> list[str]:
     cut never splits a wide character, an emoji sequence or a backslash
     escape. A column is never narrower than its delimiter needs (three
     dashes plus any colons), so a width too small for that is exceeded.
+
+    With align, a list of "l", "r" or "c" (one per column), each column is
+    aligned left, right or centre and its delimiter shows it (":--", "--:",
+    ":-:"); columns past the end of the list are aligned left.
     """
     rows = [_split_row(line) for line in lines]
     markers = rows[1]
     column_count = max(map(len, rows))
     markers.extend(["---"] * (column_count - len(markers)))
+    if align is not None:
+        for column in range(column_count):
+            letter = align[column] if column < len(align) else "l"
+            markers[column] = ALIGN_MARKERS[letter]
     data = [rows[0], *rows[2:]]
     for row in data:
         row.extend([""] * (column_count - len(row)))
