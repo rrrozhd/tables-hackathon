@@ -32,6 +32,12 @@ ALIGN = re.compile(
     re.DOTALL,
 )
 
+MAX_WIDTH = re.compile(
+    r"Output of `python3 -m mdtable --max-width (\d+) notes.md`:\n\n"
+    r"```markdown\n(.*?)```",
+    re.DOTALL,
+)
+
 ROOT = os.path.dirname(README)
 
 
@@ -88,6 +94,25 @@ class ReadmeTest(unittest.TestCase):
                 )
                 result = subprocess.run(
                     [sys.executable, "-m", "mdtable", "--width", width, "--align", spec],
+                    input=source.encode("utf-8"),
+                    capture_output=True,
+                    cwd=ROOT,
+                )
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertEqual(result.stdout.decode("utf-8"), output)
+
+    def test_max_width_example_shows_real_output(self):
+        text = read_readme()
+        sources = WIDTH.findall(text)
+        examples = MAX_WIDTH.findall(text)
+        self.assertEqual(len(sources), 1, "README notes.md input not found")
+        self.assertEqual(len(examples), 1, "README --max-width example not found")
+        source = sources[0][0]
+        for width, output in examples:
+            with self.subTest(width=width):
+                self.assertEqual(format_text(source, max_width=int(width)), output)
+                result = subprocess.run(
+                    [sys.executable, "-m", "mdtable", "--max-width", width],
                     input=source.encode("utf-8"),
                     capture_output=True,
                     cwd=ROOT,

@@ -51,6 +51,13 @@ python3 -m mdtable --width 40 notes.md
 `--width N` works with `--check` and `--write` too. See
 [Fitting a width](#fitting-a-width) below.
 
+Cut every cell wider than `N` columns to `N` columns, the last an ellipsis
+(see [Fitting a width](#fitting-a-width)):
+
+```sh
+python3 -m mdtable --max-width 10 notes.md
+```
+
 More than one file needs `--check` or `--write`. A file that cannot be read is
 reported and skipped, and the others are still handled.
 
@@ -307,6 +314,24 @@ Output of `python3 -m mdtable --width 40 --align l,c,r notes.md`:
 | 서울  |  N서울타워  |  🌄 236 m up… |
 ```
 
+`--max-width N` instead caps each cell on its own: a cell, header included,
+that takes more than `N` columns is cut to `N` columns, the last of them `…`;
+a cell of `N` columns or fewer is left alone. As with `--width`, a wide
+character, emoji sequence or backslash escape is never split, so a cut next
+to one leaves the cell a column short. It works with `--width`, `--align`,
+`--check` and `--write`; with `--width`, cells are capped first and the
+table is then fitted.
+
+Output of `python3 -m mdtable --max-width 10 notes.md`:
+
+```markdown
+| City  | Landmark   | Note       |
+| ----- | ---------- | ---------- |
+| 東京  | 東京スカ…  | 🗼 634 m,… |
+| Paris | Tour Eiff… | 🎉 built … |
+| 서울  | N서울타워  | 🌄 236 m … |
+```
+
 ## Limits
 
 - Display width follows Unicode's East Asian Width property, as most
@@ -339,7 +364,7 @@ python3 -m unittest
 ```
 
 `tests/test_readme.py` checks this README: it runs every "Before"/"After",
-CSV, JSON and `--width` example through `mdtable` and fails if the output
+CSV, JSON, `--width`, `--align` and `--max-width` example through `mdtable` and fails if the output
 differs from the block shown, and it checks that the README's own tables are
 formatted. If you change how tables are formatted, update the examples to
 match; if you add an example, use the same "Before:"/"After:" layout so it is

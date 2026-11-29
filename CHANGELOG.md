@@ -4,6 +4,9 @@
 
 ### Added
 
+- `--max-width N` cuts every cell wider than `N` columns to `N` columns,
+  ending in `…`; shorter cells are left alone. CJK text and emoji are
+  measured by display width and never split.
 - `--align l,r,c` sets each column's alignment, one letter per column
   (`l` left, `r` right, `c` center); columns without a letter are
   left-aligned.
