@@ -58,10 +58,21 @@ Cut every cell wider than `N` columns to `N` columns, the last an ellipsis
 python3 -m mdtable --max-width 10 notes.md
 ```
 
+Pad every column to at least `N` columns, counting CJK text and emoji by the
+width they take (wider columns are left alone):
+
+```sh
+python3 -m mdtable --min-width 8 notes.md
+```
+
+`--min-width` works with `--width`, `--max-width`, `--align`, `--check` and
+`--write`; `--width` never narrows a column below `N`, so a width too small
+for that is exceeded.
+
 Treat each table's first row as data, writing it like the other rows and
 leaving out the delimiter row (`| --- |`), so the result is no longer a
-Markdown table; it works with `--width`, `--max-width` and `--align`, but not
-with `--check` or `--write`:
+Markdown table; it works with `--width`, `--max-width`, `--min-width` and
+`--align`, but not with `--check` or `--write`:
 
 ```sh
 python3 -m mdtable --no-header --width 40 notes.md

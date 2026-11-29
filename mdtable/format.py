@@ -174,6 +174,7 @@ def format_table(
     width: int | None = None,
     align: list[str] | None = None,
     max_width: int | None = None,
+    min_width: int | None = None,
     header: bool = True,
 ) -> list[str]:
     """Align a header, delimiter row, and optional body, without line endings.
@@ -193,6 +194,10 @@ def format_table(
     ellipsis; a wide character or emoji sequence that would straddle the cut
     is dropped whole, leaving the cell one column short. This happens before
     width is applied.
+
+    With min_width, every column is padded to at least min_width display
+    columns; wider columns are unchanged. width never narrows a column below
+    min_width, so a width too small for that is exceeded.
 
     With header False, the first row is laid out as a data row and the
     delimiter row is left out of the result. Its markers still set each
@@ -218,6 +223,8 @@ def format_table(
         ]
     else:
         minimums = [1] * column_count
+    if min_width is not None:
+        minimums = [max(minimum, min_width) for minimum in minimums]
     widths = [
         max(minimums[column], max(display_width(row[column]) for row in data))
         for column in range(column_count)

@@ -22,7 +22,14 @@ CONVERTERS = {"from-csv": "CSV", "from-json": "JSON"}
 
 
 def format_text(
-    text, width=None, align=None, *, max_width=None, header=True, changed_lines=None
+    text,
+    width=None,
+    align=None,
+    *,
+    max_width=None,
+    min_width=None,
+    header=True,
+    changed_lines=None,
 ):
     """Return text with every pipe table formatted and all else untouched.
 
@@ -30,10 +37,11 @@ def format_text(
     most width columns where its columns' minimums allow. With align, a list
     of "l", "r" or "c", each table's columns are aligned that way (see
     format_table). With max_width, every cell wider than max_width columns
-    is cut to max_width columns ending in an ellipsis. With header False,
-    each table's first row is written as a data row and its delimiter row is
-    dropped. If changed_lines is supplied, append the 1-based header
-    line of each changed table.
+    is cut to max_width columns ending in an ellipsis. With min_width, every
+    column is padded to at least min_width columns. With header False, each
+    table's first row is written as a data row and its delimiter row is
+    dropped. If changed_lines is supplied, append the 1-based header line of
+    each changed table.
     """
     parts = text.split("\n")
     # Each line keeps its own ending ("\n", "\r\n" or none) so it can be put back.
@@ -53,6 +61,7 @@ def format_text(
             width=None if width is None else max(1, width - len(indent)),
             align=align,
             max_width=max_width,
+            min_width=min_width,
             header=header,
         )
         rows = [indent + row for row in rows]
@@ -201,6 +210,7 @@ def _process(
     align=None,
     *,
     max_width=None,
+    min_width=None,
     header=True,
     json_diagnostics=False,
 ):
@@ -211,7 +221,7 @@ def _process(
     paths). With list_unformatted, check mode prints each unformatted path to
     stdout instead of a message on stderr. With json_diagnostics, it prints
     one JSON object per unformatted table instead. width, align, max_width
-    and header are passed to format_text.
+    min_width and header are passed to format_text.
     """
     status = 0
     for path in paths:
@@ -230,6 +240,7 @@ def _process(
                 width=width,
                 align=align,
                 max_width=max_width,
+                min_width=min_width,
                 header=header,
                 changed_lines=changed_lines,
             )
@@ -374,6 +385,12 @@ def main(argv=None):
         help="cut every cell wider than N columns to N, ending in …",
     )
     parser.add_argument(
+        "--min-width",
+        type=_positive_int,
+        metavar="N",
+        help="pad every column to at least N columns",
+    )
+    parser.add_argument(
         "--align",
         type=_alignments,
         metavar="SPEC",
@@ -404,5 +421,6 @@ def main(argv=None):
         width=args.width,
         align=args.align,
         max_width=args.max_width,
+        min_width=args.min_width,
         header=not args.no_header,
     )

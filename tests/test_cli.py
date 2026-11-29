@@ -810,6 +810,58 @@ class NoHeaderTest(unittest.TestCase):
                 self.assertEqual(result.stdout, b"")
                 self.assertIn(b"--no-header", result.stderr)
 
+    def test_with_min_width(self):
+        self.assertEqual(
+            format_text("|a|b|\n|-|-|\n|x|y|\n", min_width=4, header=False),
+            "| a    | b    |\n| x    | y    |\n",
+        )
+
+
+class MinWidthTest(unittest.TestCase):
+    def test_pads_narrow_columns_to_n(self):
+        result = run("--min-width", "12", stdin=PLACES.encode())
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.stdout.decode(), (
+            "|         City | Landmark         |                 Note                 |\n"
+            "| -----------: | ---------------- | :----------------------------------: |\n"
+            "|         東京 | 東京スカイツリー | 🗼 634 m, the tallest tower in Japan |\n"
+            "|        Paris | Tour Eiffel      |  🎉 built for the 1889 World's Fair  |\n"
+            "|         서울 | N서울타워        |        🌄 236 m up on Namsan         |\n"
+        ))
+        self.assertEqual(
+            run("--check", "--min-width", "12", stdin=result.stdout).returncode, 0
+        )
+        self.assertEqual(
+            run("--check", "--min-width", "12", stdin=PLACES.encode()).returncode, 1
+        )
+
+    def test_with_width_40_and_80(self):
+        for width in (40, 80):
+            with self.subTest(width=width):
+                result = run(
+                    "--min-width", "8", "--width", str(width), stdin=PLACES.encode()
+                )
+                self.assertEqual(result.returncode, 0, result.stderr)
+                lines = result.stdout.decode().splitlines()
+                self.assertEqual(len({display_width(line) for line in lines}), 1, lines)
+                self.assertLessEqual(display_width(lines[0]), width)
+                cells = [cell.strip() for cell in lines[1].strip("|").split("|")]
+                self.assertTrue(all(len(cell) >= 8 for cell in cells), cells)
+
+    def test_must_be_a_positive_whole_number(self):
+        for value in ("0", "-3", "abc", "4.5"):
+            with self.subTest(value=value):
+                result = run("--min-width", value, stdin=PLACES.encode())
+                self.assertEqual(result.returncode, 2)
+                self.assertEqual(result.stdout, b"")
+                self.assertIn(b"--min-width", result.stderr)
+
+    def test_format_text_takes_min_width(self):
+        self.assertEqual(
+            format_text("|a|b|\n|-|-|\n|x|y|\n", min_width=4),
+            "| a    | b    |\n| ---- | ---- |\n| x    | y    |\n",
+        )
+
 
 if __name__ == "__main__":
     unittest.main()
