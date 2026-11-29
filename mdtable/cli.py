@@ -21,12 +21,14 @@ from .tables import find_tables
 CONVERTERS = {"from-csv": "CSV", "from-json": "JSON"}
 
 
-def format_text(text, width=None, *, changed_lines=None):
+def format_text(text, width=None, align=None, *, changed_lines=None):
     """Return text with every pipe table formatted and all else untouched.
 
     With width, each table is fitted so its lines, indent included, take at
-    most width columns where its columns' minimums allow. If changed_lines
-    is supplied, append the 1-based header line of each changed table.
+    most width columns where its columns' minimums allow. With align, a list
+    of "l", "r" or "c", each table's columns are aligned that way (see
+    format_table). If changed_lines is supplied, append the 1-based header
+    line of each changed table.
     """
     parts = text.split("\n")
     # Each line keeps its own ending ("\n", "\r\n" or none) so it can be put back.
@@ -39,9 +41,11 @@ def format_text(text, width=None, *, changed_lines=None):
         header = bodies[start]
         indent = header[: len(header) - len(header.lstrip(" "))]
         if width is None:
-            rows = format_table(bodies[start:end])
+            rows = format_table(bodies[start:end], align=align)
         else:
-            rows = format_table(bodies[start:end], width=max(1, width - len(indent)))
+            rows = format_table(
+                bodies[start:end], width=max(1, width - len(indent)), align=align
+            )
         rows = [indent + row for row in rows]
         if changed_lines is not None and rows != bodies[start:end]:
             changed_lines.append(start + 1)
@@ -77,6 +81,17 @@ def _positive_int(value):
     if number <= 0:
         raise argparse.ArgumentTypeError(f"must be at least 1, not {number}")
     return number
+
+
+def _alignments(value):
+    """argparse type: comma-separated l, r or c, one per column."""
+    letters = [part.strip().lower() for part in value.split(",")]
+    for letter in letters:
+        if letter not in ("l", "r", "c"):
+            raise argparse.ArgumentTypeError(
+                f"{letter!r} is not l, r or c (expected e.g. l,r,c)"
+            )
+    return letters
 
 
 def convert(command, argv):
@@ -144,14 +159,17 @@ def _print_path(path):
     sys.stdout.buffer.flush()
 
 
-def _process(paths, mode, list_unformatted=False, width=None, *, json_diagnostics=False):
+def _process(
+    paths, mode, list_unformatted=False, width=None, align=None, *, json_diagnostics=False
+):
     """Format each path (None is stdin) and return the exit status.
 
     mode is "print" (write the result to stdout), "check" (report files that
     are not formatted) or "write" (rewrite them in place and print their
     paths). With list_unformatted, check mode prints each unformatted path to
     stdout instead of a message on stderr. With json_diagnostics, it prints
-    one JSON object per unformatted table instead. width is passed to format_text.
+    one JSON object per unformatted table instead. width and align are
+    passed to format_text.
     """
     status = 0
     for path in paths:
@@ -165,7 +183,9 @@ def _process(paths, mode, list_unformatted=False, width=None, *, json_diagnostic
             # Bytes in and out: text mode would rewrite line endings.
             text = data.decode("utf-8")
             changed_lines = [] if json_diagnostics else None
-            result = format_text(text, width=width, changed_lines=changed_lines)
+            result = format_text(
+                text, width=width, align=align, changed_lines=changed_lines
+            )
             if mode == "check":
                 if result != text:
                     if json_diagnostics:
@@ -300,6 +320,13 @@ def main(argv=None):
         metavar="N",
         help="fit each table into N columns, cutting long cells with …",
     )
+    parser.add_argument(
+        "--align",
+        type=_alignments,
+        metavar="SPEC",
+        help="align columns: l, r or c per column, comma-separated "
+        "(e.g. l,r,c); columns not listed are aligned left",
+    )
     parser.add_argument("--version", action="version", version=__version__)
     args = parser.parse_args(argv)
     if args.write and not args.files:
@@ -308,4 +335,4 @@ def main(argv=None):
         parser.error("several files need --check or --write")
 
     mode = "check" if args.check else "write" if args.write else "print"
-    return _process(args.files or [None], mode, width=args.width)
+    return _process(args.files or [None], mode, width=args.width, align=args.align)

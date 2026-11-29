@@ -570,5 +570,83 @@ class WidthEndToEndTest(unittest.TestCase):
                 self.assertEqual(run("--width", width, stdin=narrow).stdout, run(stdin=narrow).stdout)
 
 
+PLACES = (
+    "| City | Landmark | Note |\n"
+    "|--:|---|:-:|\n"
+    "| 東京 | 東京スカイツリー | 🗼 634 m, the tallest tower in Japan |\n"
+    "| Paris | Tour Eiffel | 🎉 built for the 1889 World's Fair |\n"
+    "| 서울 | N서울타워 | 🌄 236 m up on Namsan |\n"
+)
+
+
+class AlignTest(unittest.TestCase):
+    def check(self, args, expected):
+        result = run(*args, stdin=PLACES.encode())
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.stderr, b"")
+        self.assertEqual(result.stdout.decode(), "".join(line + "\n" for line in expected))
+        # Every row lines up, and formatting again with the same options
+        # changes nothing, so --check agrees.
+        self.assertEqual(len({display_width(line) for line in expected}), 1)
+        self.assertEqual(run(*args, stdin=result.stdout).stdout, result.stdout)
+        self.assertEqual(run("--check", *args, stdin=result.stdout).returncode, 0)
+
+    def test_each_letter_sets_its_column_and_marker(self):
+        self.check(["--align", "l,c,r"], [
+            "| City  |     Landmark     |                                 Note |",
+            "| :---- | :--------------: | -----------------------------------: |",
+            "| 東京  | 東京スカイツリー | 🗼 634 m, the tallest tower in Japan |",
+            "| Paris |   Tour Eiffel    |   🎉 built for the 1889 World's Fair |",
+            "| 서울  |    N서울타워     |                🌄 236 m up on Namsan |",
+        ])
+
+    def test_missing_columns_are_aligned_left(self):
+        self.check(["--align", "r"], [
+            "|  City | Landmark         | Note                                 |",
+            "| ----: | :--------------- | :----------------------------------- |",
+            "|  東京 | 東京スカイツリー | 🗼 634 m, the tallest tower in Japan |",
+            "| Paris | Tour Eiffel      | 🎉 built for the 1889 World's Fair   |",
+            "|  서울 | N서울타워        | 🌄 236 m up on Namsan                |",
+        ])
+
+    def test_with_width_40(self):
+        self.check(["--width", "40", "--align", "l,c,r"], [
+            "| City  |  Landmark   |          Note |",
+            "| :---- | :---------: | ------------: |",
+            "| 東京  | 東京スカイ… | 🗼 634 m, th… |",
+            "| Paris | Tour Eiffel | 🎉 built for… |",
+            "| 서울  |  N서울타워  |  🌄 236 m up… |",
+        ])
+
+    def test_with_width_80(self):
+        self.check(["--width", "80", "--align", "C,R"], [
+            "| City  |         Landmark | Note                                 |",
+            "| :---: | ---------------: | :----------------------------------- |",
+            "| 東京  | 東京スカイツリー | 🗼 634 m, the tallest tower in Japan |",
+            "| Paris |      Tour Eiffel | 🎉 built for the 1889 World's Fair   |",
+            "| 서울  |        N서울타워 | 🌄 236 m up on Namsan                |",
+        ])
+
+    def test_extra_letters_are_ignored(self):
+        self.assertEqual(
+            run("--align", "r,r,r,c,c", stdin=PLACES.encode()).stdout,
+            run("--align", "r,r,r", stdin=PLACES.encode()).stdout,
+        )
+
+    def test_bad_spec_is_a_usage_error(self):
+        for spec in ("l,x", "", "l,,r", "left"):
+            with self.subTest(spec=spec):
+                result = run("--align", spec, stdin=PLACES.encode())
+                self.assertEqual(result.returncode, 2)
+                self.assertEqual(result.stdout, b"")
+                self.assertIn(b"--align", result.stderr)
+
+    def test_format_text_takes_align(self):
+        self.assertEqual(
+            format_text("|a|b|\n|-|-|\n|x|y|\n", align=["c", "r"]),
+            "|   a   |    b |\n| :---: | ---: |\n|   x   |    y |\n",
+        )
+
+
 if __name__ == "__main__":
     unittest.main()

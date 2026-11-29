@@ -285,6 +285,22 @@ Output of `python3 -m mdtable --width 40 notes.md`:
 | 서울  | N서울타워   | 🌄 236 m up…  |
 ```
 
+Add `--align` to set each column's alignment: one letter per column, `l`
+(left), `r` (right) or `c` (centre), separated by commas. A column without a
+letter is aligned left. The alignment row shows the result (`:--`, `--:`,
+`:-:`), replacing whatever markers the table had, and it works with or
+without `--width`.
+
+Output of `python3 -m mdtable --width 40 --align l,c,r notes.md`:
+
+```markdown
+| City  |  Landmark   |          Note |
+| :---- | :---------: | ------------: |
+| 東京  | 東京スカイ… | 🗼 634 m, th… |
+| Paris | Tour Eiffel | 🎉 built for… |
+| 서울  |  N서울타워  |  🌄 236 m up… |
+```
+
 ## Limits
 
 - Display width follows Unicode's East Asian Width property, as most
