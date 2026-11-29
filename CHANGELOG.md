@@ -1,5 +1,13 @@
 # Changelog
 
+## 2026-11-29
+
+### Added
+
+- `--align l,r,c` sets each column's alignment, one letter per column
+  (`l` left, `r` right, `c` center); columns without a letter are
+  left-aligned.
+
 ## 2026-11-28
 
 ### Added
