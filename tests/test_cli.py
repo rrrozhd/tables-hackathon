@@ -749,6 +749,74 @@ class MaxWidthTest(unittest.TestCase):
         )
 
 
+class NoHeaderTest(unittest.TestCase):
+    def check(self, args, expected):
+        result = run("--no-header", *args, stdin=TRIPS.encode())
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.stderr, b"")
+        self.assertEqual(result.stdout.decode(), "".join(line + "\n" for line in expected))
+        self.assertEqual(len({display_width(line) for line in expected}), 1)
+        # The same rows as without --no-header, minus the delimiter row.
+        with_header = run(*args, stdin=TRIPS.encode()).stdout.decode().splitlines()
+        self.assertEqual(expected, [with_header[0], *with_header[2:]])
+
+    def test_first_row_is_data_and_no_delimiter_row(self):
+        self.assertEqual(
+            run("--no-header", stdin=MESSY).stdout,
+            b"# Title\n\n| a         | b |\n| long cell | 1 |\n\nafter\n",
+        )
+
+    def test_without_the_flag_output_is_unchanged(self):
+        self.assertEqual(run(stdin=MESSY).stdout, TIDY)
+
+    def test_with_width_40(self):
+        self.check(["--width", "40"], [
+            "| Name | City    | Trip    |    Mood |",
+            "| Aiko | 東京都… | 家族…   |  😀😀😀 |",
+            "| Ben  | London… | a long… | " + THUMBS_UP + " ok |",
+            "| 민준 | 서울특… | 친구들… |       " + HEART + " |",
+        ])
+
+    def test_with_width_80(self):
+        self.check(["--width", "80"], [
+            "| Name | City                       | Trip                           |    Mood |",
+            "| Aiko | 東京都千代田区丸の内一丁目 | 家族 " + FAMILY + " で富士山に登って…  |  😀😀😀 |",
+            "| Ben  | London " + UK_FLAG + "                  | a long weekend walking the co… | " + THUMBS_UP + " ok |",
+            "| 민준 | 서울특별시                 | 친구들과 제주도 여행 🌊 바다…  |       " + HEART + " |",
+        ])
+
+    def test_columns_need_not_fit_a_delimiter_row(self):
+        self.assertEqual(
+            format_text("|a|b|\n|:-:|-|\n|x|y|\n", header=False),
+            "| a | b |\n| x | y |\n",
+        )
+
+    def test_line_endings_and_later_tables_are_kept(self):
+        self.assertEqual(
+            format_text("x\r\n|a|b|\r\n|-|-|\r\n|x|y|\r\n\r\n|c|\r\n|-|\r\n|z|", header=False),
+            "x\r\n| a | b |\r\n| x | y |\r\n\r\n| c |\r\n| z |",
+        )
+
+    def test_changed_lines_are_the_original_header_lines(self):
+        changed = []
+        format_text("|a|\n|-|\n\n|b|\n|-|\n", header=False, changed_lines=changed)
+        self.assertEqual(changed, [1, 4])
+
+    def test_not_with_check_or_write(self):
+        for mode in ("--check", "--write"):
+            with self.subTest(mode=mode):
+                result = run("--no-header", mode, stdin=MESSY)
+                self.assertEqual(result.returncode, 2)
+                self.assertEqual(result.stdout, b"")
+                self.assertIn(b"--no-header", result.stderr)
+
+    def test_with_min_width(self):
+        self.assertEqual(
+            format_text("|a|b|\n|-|-|\n|x|y|\n", min_width=4, header=False),
+            "| a    | b    |\n| x    | y    |\n",
+        )
+
+
 class MinWidthTest(unittest.TestCase):
     def test_pads_narrow_columns_to_n(self):
         result = run("--min-width", "12", stdin=PLACES.encode())

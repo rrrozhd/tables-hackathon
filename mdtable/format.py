@@ -175,6 +175,7 @@ def format_table(
     align: list[str] | None = None,
     max_width: int | None = None,
     min_width: int | None = None,
+    header: bool = True,
 ) -> list[str]:
     """Align a header, delimiter row, and optional body, without line endings.
 
@@ -197,6 +198,10 @@ def format_table(
     With min_width, every column is padded to at least min_width display
     columns; wider columns are unchanged. width never narrows a column below
     min_width, so a width too small for that is exceeded.
+
+    With header False, the first row is laid out as a data row and the
+    delimiter row is left out of the result. Its markers still set each
+    column's alignment, but no longer hold a column at three dashes or more.
     """
     rows = [_split_row(line) for line in lines]
     markers = rows[1]
@@ -212,9 +217,12 @@ def format_table(
         if max_width is not None:
             row[:] = [_truncate(cell, max_width, strip=False) for cell in row]
 
-    minimums = [
-        3 + marker.startswith(":") + marker.endswith(":") for marker in markers
-    ]
+    if header:
+        minimums = [
+            3 + marker.startswith(":") + marker.endswith(":") for marker in markers
+        ]
+    else:
+        minimums = [1] * column_count
     if min_width is not None:
         minimums = [max(minimum, min_width) for minimum in minimums]
     widths = [
@@ -242,4 +250,4 @@ def format_table(
         for row in data:
             row[column] = _pad(row[column], column_width, marker)
 
-    return ["| " + " | ".join(row) + " |" for row in rows]
+    return ["| " + " | ".join(row) + " |" for row in (rows if header else data)]
