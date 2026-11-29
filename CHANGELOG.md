@@ -7,6 +7,8 @@
 - `from-csv` and `from-json` turn CSV or JSON data into a new Markdown table
   and print it to stdout. A column whose cells are all numbers is
   right-aligned.
+- `from-csv` reads TSV too: a `.tsv` file is detected, and `--from tsv`
+  reads TSV from any file or stdin. A quoted field may hold a tab.
 - `--width N` fits every table into `N` columns: the widest columns are
   narrowed first and a cell that no longer fits is cut and ends in `…`,
   keeping CJK text and emoji lined up. It works with `--check` and `--write`

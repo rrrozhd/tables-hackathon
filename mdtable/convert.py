@@ -9,7 +9,8 @@ from .format import format_table
 # An int or a float with an optional sign and exponent; no thousands separators,
 # no nan or inf.
 _NUMBER = re.compile(r"[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?")
-_NEWLINE = re.compile(r"\r\n|\r|\n")
+# Line breaks and tabs inside a value each become one space in its cell.
+_NEWLINE = re.compile(r"\r\n|\r|\n|\t")
 _PIPE = re.compile(r"(\\*)\|")
 
 
@@ -23,16 +24,22 @@ def _pad(headers, rows):
     return headers, rows
 
 
-def read_csv(stream):
+def read_csv(stream, delimiter=","):
     """Read CSV text and return (headers, rows), the first record being the header.
 
     Open files with newline="" so newlines inside quoted fields are kept.
-    Blank lines are skipped; short rows are padded with "".
+    Blank lines are skipped; short rows are padded with "". delimiter "\\t"
+    reads TSV, with the same quoting rules.
     """
-    records = [record for record in csv.reader(stream) if record]
+    records = [record for record in csv.reader(stream, delimiter=delimiter) if record]
     if not records:
-        raise ValueError("no CSV records")
+        raise ValueError("no TSV records" if delimiter == "\t" else "no CSV records")
     return _pad(records[0], records[1:])
+
+
+def read_tsv(stream):
+    """Read tab-separated text like read_csv: a quoted field may hold tabs."""
+    return read_csv(stream, delimiter="\t")
 
 
 def _cell(value):

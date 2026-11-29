@@ -124,8 +124,15 @@ python3 -m mdtable from-json < prices.json
 ```
 
 The first CSV record is the header. Quoted fields may hold commas, doubled
-quotes and newlines; a newline inside a field becomes a space, and a `|`
-is escaped so it stays in its cell. A short row gains empty cells.
+quotes and newlines; a newline or tab inside a value (CSV, TSV or JSON)
+becomes a space, and a `|` is escaped so it stays in its cell. A short row
+gains empty cells.
+
+`from-csv` reads tab-separated values too: a file ending in `.tsv` is read as
+TSV, and `--from tsv` reads TSV from any file or stdin
+(`python3 -m mdtable from-csv --from tsv < prices.txt`). The quoting rules are
+the same, so a quoted field may hold a tab, which becomes a space in its cell;
+`--from csv` forces CSV.
 
 CSV input:
 

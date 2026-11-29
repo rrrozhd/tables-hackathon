@@ -331,6 +331,45 @@ class ConvertCommandTest(unittest.TestCase):
             b"| multi line |    1 |\n",
         )
 
+    TSV = b'item\tprice\tnote\n"tab\there"\t1.5\t"a, b"\nFig\t12\n'
+    TSV_TABLE = (
+        b"| item     | price | note |\n"
+        b"| -------- | ----: | ---- |\n"
+        b"| tab here |   1.5 | a, b |\n"
+        b"| Fig      |    12 |      |\n"
+    )
+
+    def test_tsv_with_from_flag(self):
+        self.write("data.txt", self.TSV)
+        for args, stdin in (
+            (["from-csv", "--from", "tsv"], self.TSV),
+            (["from-csv", "--from", "tsv", "-"], self.TSV),
+            (["from-csv", "--from", "tsv", "data.txt"], None),
+            (["from-csv", "data.txt", "--from=tsv"], None),
+        ):
+            with self.subTest(arguments=args):
+                # The quoted tab stays in its cell: three columns, not four.
+                self.check(run_in(self.directory, *args, stdin=stdin), self.TSV_TABLE)
+
+    def test_tsv_detected_by_extension(self):
+        self.write("data.tsv", self.TSV)
+        self.write("UPPER.TSV", self.TSV)
+        self.check(run_in(self.directory, "from-csv", "data.tsv"), self.TSV_TABLE)
+        self.check(run_in(self.directory, "from-csv", "UPPER.TSV"), self.TSV_TABLE)
+        # Without the extension or the flag the same data is CSV: the header
+        # has no comma, so it is one column.
+        self.write("data.csv", self.TSV)
+        as_csv = run_in(self.directory, "from-csv", "data.csv")
+        self.assertEqual(as_csv.returncode, 0)
+        self.assertTrue(as_csv.stdout.startswith(b"| item price note |"))
+        # --from csv overrides the extension.
+        forced = run_in(self.directory, "from-csv", "--from", "csv", "data.tsv")
+        self.assertEqual(forced.stdout, as_csv.stdout)
+
+    def test_bad_from_value_exits_2(self):
+        result = run_in(self.directory, "from-csv", "--from", "xml", stdin=b"a\n")
+        self.assertEqual((result.stdout, result.returncode), (b"", 2))
+
     def test_json_from_file(self):
         self.write("data.json", JSON_RAGGED)
         self.check(run_in(self.directory, "from-json", "data.json"), JSON_RAGGED_TABLE)
