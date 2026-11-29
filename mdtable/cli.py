@@ -1,7 +1,7 @@
 """Command line: read Markdown, line up its pipe tables, write it back.
 
-`mdtable from-csv [FILE]` and `mdtable from-json [FILE]` instead turn CSV or
-JSON data into a new table.
+`mdtable from-csv [--from tsv] [FILE]` and `mdtable from-json [FILE]` instead
+turn CSV, TSV or JSON data into a new table.
 """
 
 import argparse
@@ -21,13 +21,14 @@ from .tables import find_tables
 CONVERTERS = {"from-csv": "CSV", "from-json": "JSON"}
 
 
-def format_text(text, width=None, align=None):
+def format_text(text, width=None, align=None, *, changed_lines=None):
     """Return text with every pipe table formatted and all else untouched.
 
     With width, each table is fitted so its lines, indent included, take at
     most width columns where its columns' minimums allow. With align, a list
     of "l", "r" or "c", each table's columns are aligned that way (see
-    format_table).
+    format_table). If changed_lines is supplied, append the 1-based header
+    line of each changed table.
     """
     parts = text.split("\n")
     # Each line keeps its own ending ("\n", "\r\n" or none) so it can be put back.
@@ -45,7 +46,10 @@ def format_text(text, width=None, align=None):
             rows = format_table(
                 bodies[start:end], width=max(1, width - len(indent)), align=align
             )
-        bodies[start:end] = [indent + row for row in rows]
+        rows = [indent + row for row in rows]
+        if changed_lines is not None and rows != bodies[start:end]:
+            changed_lines.append(start + 1)
+        bodies[start:end] = rows
     return "".join(body + ending for body, ending in zip(bodies, endings))
 
 
@@ -101,9 +105,19 @@ def convert(command, argv):
     parser.add_argument(
         "file", nargs="?", metavar="FILE", help=f"{kind} file (default or -: stdin)"
     )
+    if command == "from-csv":
+        parser.add_argument(
+            "--from",
+            dest="source",
+            choices=("csv", "tsv"),
+            help="input format (default: tsv for a FILE ending in .tsv, else csv)",
+        )
     args = parser.parse_args(argv)
     path = None if args.file in (None, "-") else args.file
     name = path or "stdin"
+    if command == "from-csv" and args.source is None:
+        tsv = path is not None and path.lower().endswith(".tsv")
+        args.source = "tsv" if tsv else "csv"
     try:
         if path is None:
             data = sys.stdin.buffer.read()
@@ -114,7 +128,8 @@ def convert(command, argv):
             # utf-8-sig drops a byte order mark; newline="" keeps newlines
             # inside quoted fields for the csv module.
             stream = io.StringIO(data.decode("utf-8-sig"), newline="")
-            headers, rows = read_csv(stream)
+            delimiter = "\t" if args.source == "tsv" else ","
+            headers, rows = read_csv(stream, delimiter=delimiter)
         else:
             headers, rows = read_json(io.StringIO(data.decode("utf-8")))
         table = to_markdown(headers, rows)
@@ -144,14 +159,17 @@ def _print_path(path):
     sys.stdout.buffer.flush()
 
 
-def _process(paths, mode, list_unformatted=False, width=None, align=None):
+def _process(
+    paths, mode, list_unformatted=False, width=None, align=None, *, json_diagnostics=False
+):
     """Format each path (None is stdin) and return the exit status.
 
     mode is "print" (write the result to stdout), "check" (report files that
     are not formatted) or "write" (rewrite them in place and print their
     paths). With list_unformatted, check mode prints each unformatted path to
-    stdout instead of a message on stderr. width and align are passed to
-    format_text.
+    stdout instead of a message on stderr. With json_diagnostics, it prints
+    one JSON object per unformatted table instead. width and align are
+    passed to format_text.
     """
     status = 0
     for path in paths:
@@ -164,10 +182,21 @@ def _process(paths, mode, list_unformatted=False, width=None, align=None):
                     data = handle.read()
             # Bytes in and out: text mode would rewrite line endings.
             text = data.decode("utf-8")
-            result = format_text(text, width=width, align=align)
+            changed_lines = [] if json_diagnostics else None
+            result = format_text(
+                text, width=width, align=align, changed_lines=changed_lines
+            )
             if mode == "check":
                 if result != text:
-                    if list_unformatted:
+                    if json_diagnostics:
+                        for line in changed_lines:
+                            print(json.dumps({
+                                "path": name,
+                                "line": line,
+                                "rule": "table-format",
+                                "message": "Table is not formatted",
+                            }))
+                    elif list_unformatted:
                         _print_path(path)
                     else:
                         print(f"mdtable: {name} is not formatted", file=sys.stderr)
@@ -232,17 +261,25 @@ def check_main(argv):
         metavar="PATH",
         help="Markdown file, or directory to search for *.md and *.markdown",
     )
-    parser.add_argument(
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument(
         "--fix",
         action="store_true",
         help="rewrite unformatted files in place and print their paths",
+    )
+    mode.add_argument(
+        "--format",
+        choices=("json",),
+        help="print one JSON diagnostic per unformatted table",
     )
     args = parser.parse_args(argv)
     files, status = _collect(args.paths)
     if args.fix:
         result = _process(files, "write")
     else:
-        result = _process(files, "check", list_unformatted=True)
+        result = _process(
+            files, "check", list_unformatted=True, json_diagnostics=args.format == "json"
+        )
     return max(status, result)
 
 
@@ -261,7 +298,7 @@ def main(argv=None):
         prog="mdtable",
         description="Line up the columns of Markdown pipe tables. "
         "See also: mdtable check [--fix] PATH..., "
-        "mdtable from-csv [FILE], mdtable from-json [FILE].",
+        "mdtable from-csv [--from tsv] [FILE], mdtable from-json [FILE].",
     )
     parser.add_argument(
         "files", nargs="*", metavar="FILE", help="Markdown file (default: stdin)"
