@@ -86,6 +86,15 @@ Markdown table; it works with `--width`, `--max-width`, `--min-width` and
 python3 -m mdtable --no-header --width 40 notes.md
 ```
 
+Strip every kind of leading and trailing whitespace from each cell before
+measuring it, not only spaces and tabs (which are always stripped), so a
+no-break space (U+00A0) or ideographic space (U+3000) pasted around CJK
+text or emoji no longer widens its column; it works with every other option:
+
+```sh
+python3 -m mdtable --trim --width 40 notes.md
+```
+
 Print the installed version and exit:
 
 ```sh

@@ -176,6 +176,7 @@ def format_table(
     max_width: int | None = None,
     min_width: int | None = None,
     header: bool = True,
+    trim: bool = False,
     pad: int = 1,
 ) -> list[str]:
     """Align a header, delimiter row, and optional body, without line endings.
@@ -204,6 +205,11 @@ def format_table(
     delimiter row is left out of the result. Its markers still set each
     column's alignment, but no longer hold a column at three dashes or more.
 
+    With trim, leading and trailing whitespace of every kind (such as
+    no-break spaces, U+00A0, and ideographic spaces, U+3000) is removed from
+    each cell before it is measured; spaces and tabs are always removed.
+    This happens before max_width and width are applied.
+
     pad is the number of spaces on each side of every cell, between it and
     the pipes (default 1). width counts these spaces.
     """
@@ -220,6 +226,8 @@ def format_table(
     data = [rows[0], *rows[2:]]
     for row in data:
         row.extend([""] * (column_count - len(row)))
+        if trim:
+            row[:] = [cell.strip() for cell in row]
         if max_width is not None:
             row[:] = [_truncate(cell, max_width, strip=False) for cell in row]
 

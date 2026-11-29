@@ -29,6 +29,7 @@ def format_text(
     max_width=None,
     min_width=None,
     header=True,
+    trim=False,
     changed_lines=None,
     pad=1,
 ):
@@ -41,9 +42,10 @@ def format_text(
     is cut to max_width columns ending in an ellipsis. With min_width, every
     column is padded to at least min_width columns. With header False, each
     table's first row is written as a data row and its delimiter row is
-    dropped. pad is the number of spaces on each side of every cell
-    (default 1). If changed_lines is supplied, append the 1-based header
-    line of each changed table.
+    dropped. With trim, every kind of leading and trailing whitespace (not
+    only spaces and tabs) is removed from each cell. pad is the number of
+    spaces on each side of every cell (default 1). If changed_lines is
+    supplied, append the 1-based header line of each changed table.
     """
     parts = text.split("\n")
     # Each line keeps its own ending ("\n", "\r\n" or none) so it can be put back.
@@ -65,6 +67,7 @@ def format_text(
             max_width=max_width,
             min_width=min_width,
             header=header,
+            trim=trim,
             pad=pad,
         )
         rows = [indent + row for row in rows]
@@ -226,6 +229,7 @@ def _process(
     max_width=None,
     min_width=None,
     header=True,
+    trim=False,
     json_diagnostics=False,
     pad=1,
 ):
@@ -236,7 +240,7 @@ def _process(
     paths). With list_unformatted, check mode prints each unformatted path to
     stdout instead of a message on stderr. With json_diagnostics, it prints
     one JSON object per unformatted table instead. width, align, max_width,
-    min_width, header and pad are passed to format_text.
+    min_width, header, trim and pad are passed to format_text.
     """
     status = 0
     for path in paths:
@@ -257,6 +261,7 @@ def _process(
                 max_width=max_width,
                 min_width=min_width,
                 header=header,
+                trim=trim,
                 changed_lines=changed_lines,
                 pad=pad,
             )
@@ -420,6 +425,12 @@ def main(argv=None):
         "rows and leave out the delimiter row (not with --check or --write)",
     )
     parser.add_argument(
+        "--trim",
+        action="store_true",
+        help="strip leading and trailing whitespace of every kind, such as "
+        "no-break and ideographic spaces, from cells before measuring them",
+    )
+    parser.add_argument(
         "--pad",
         type=_non_negative_int,
         default=1,
@@ -446,5 +457,6 @@ def main(argv=None):
         max_width=args.max_width,
         min_width=args.min_width,
         header=not args.no_header,
+        trim=args.trim,
         pad=args.pad,
     )

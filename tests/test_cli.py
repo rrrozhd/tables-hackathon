@@ -876,6 +876,106 @@ class MinWidthTest(unittest.TestCase):
         )
 
 
+NBSP = "\u00a0"
+IDEOGRAPHIC_SPACE = "\u3000"
+
+
+def padded(table):
+    """table with every body and header cell wrapped in whitespace that is
+    not a plain space or tab, as text pasted from a word processor or a CJK
+    input method often is."""
+    lines = table.splitlines()
+    out = []
+    for number, line in enumerate(lines):
+        cells = line.strip("|").split(" | ")
+        if number != 1:
+            cells = [
+                NBSP + IDEOGRAPHIC_SPACE + cell.strip() + IDEOGRAPHIC_SPACE + NBSP
+                for cell in cells
+            ]
+        out.append("|" + " | ".join(cells) + "|")
+    return "".join(line + "\n" for line in out)
+
+
+class TrimTest(unittest.TestCase):
+    def setUp(self):
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        self.directory = directory.name
+
+    def test_padding_is_really_there(self):
+        self.assertIn(IDEOGRAPHIC_SPACE + "東京都", padded(TRIPS))
+        self.assertIn("😀😀😀" + IDEOGRAPHIC_SPACE + NBSP, padded(TRIPS))
+
+    def test_trimmed_cells_measure_like_unpadded_ones(self):
+        for args in ([], ["--width", "40"], ["--width", "80"]):
+            with self.subTest(args=args):
+                trimmed = run("--trim", *args, stdin=padded(TRIPS).encode())
+                self.assertEqual(trimmed.returncode, 0, trimmed.stderr)
+                self.assertEqual(trimmed.stderr, b"")
+                plain = run(*args, stdin=TRIPS.encode()).stdout
+                self.assertEqual(trimmed.stdout, plain)
+                lines = trimmed.stdout.decode().splitlines()
+                self.assertEqual(len({display_width(line) for line in lines}), 1, lines)
+                if args:
+                    self.assertLessEqual(display_width(lines[0]), int(args[1]))
+
+    def test_with_width_40_cjk_and_emoji(self):
+        result = run("--trim", "--width", "40", stdin=padded(TRIPS).encode())
+        self.assertEqual(result.stdout.decode(), (
+            "| Name | City    | Trip    |    Mood |\n"
+            "| :--- | ------- | ------- | ------: |\n"
+            "| Aiko | 東京都… | 家族…   |  😀😀😀 |\n"
+            "| Ben  | London… | a long… | " + THUMBS_UP + " ok |\n"
+            "| 민준 | 서울특… | 친구들… |       " + HEART + " |\n"
+        ))
+
+    def test_without_the_flag_padding_is_measured(self):
+        untrimmed = run(stdin=padded(TRIPS).encode())
+        self.assertEqual(untrimmed.returncode, 0, untrimmed.stderr)
+        lines = untrimmed.stdout.decode().splitlines()
+        # Each cell keeps its padding: 2 columns of no-break space + 4 of
+        # ideographic space.
+        self.assertIn("| " + NBSP + IDEOGRAPHIC_SPACE + "Name" + IDEOGRAPHIC_SPACE + NBSP + " |", lines[0])
+        plain = run(stdin=TRIPS.encode()).stdout.decode().splitlines()
+        self.assertEqual(display_width(lines[0]), display_width(plain[0]) + 4 * 6)
+        self.assertNotEqual(untrimmed.stdout, run("--trim", stdin=padded(TRIPS).encode()).stdout)
+
+    def test_without_the_flag_output_is_unchanged(self):
+        self.assertEqual(run(stdin=MESSY).stdout, TIDY)
+        self.assertEqual(run("--trim", stdin=MESSY).stdout, TIDY)
+
+    def test_with_check_and_write(self):
+        source = padded(PLACES).encode()
+        trimmed = run("--trim", stdin=source).stdout
+        self.assertEqual(run("--trim", "--check", stdin=trimmed).returncode, 0)
+        self.assertEqual(run("--trim", "--check", stdin=source).returncode, 1)
+        path = os.path.join(self.directory, "places.md")
+        with open(path, "wb") as handle:
+            handle.write(source)
+        result = run("--trim", "--write", path)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        with open(path, "rb") as handle:
+            self.assertEqual(handle.read(), trimmed)
+
+    def test_with_max_width_trims_first(self):
+        self.assertEqual(
+            format_text("|a|\n|-|\n|" + NBSP * 3 + "abcdef" + NBSP + "|\n", max_width=4, trim=True),
+            "| a    |\n| ---- |\n| abc… |\n",
+        )
+
+    def test_format_text_takes_trim(self):
+        cell = IDEOGRAPHIC_SPACE + "東京" + NBSP
+        self.assertEqual(
+            format_text("|a|b|\n|-|-|\n|" + cell + "|y|\n", trim=True),
+            "| a    | b   |\n| ---- | --- |\n| 東京 | y   |\n",
+        )
+        self.assertEqual(
+            format_text("|a|b|\n|-|-|\n|" + cell + "|y|\n"),
+            "| a       | b   |\n| ------- | --- |\n| " + cell + " | y   |\n",
+        )
+
+
 class PadTest(unittest.TestCase):
     def test_default_output_is_unchanged(self):
         self.assertEqual(run("--pad", "1", stdin=MESSY).stdout, TIDY)
