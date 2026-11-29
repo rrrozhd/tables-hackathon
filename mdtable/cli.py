@@ -21,11 +21,12 @@ from .tables import find_tables
 CONVERTERS = {"from-csv": "CSV", "from-json": "JSON"}
 
 
-def format_text(text, width=None):
+def format_text(text, width=None, *, changed_lines=None):
     """Return text with every pipe table formatted and all else untouched.
 
     With width, each table is fitted so its lines, indent included, take at
-    most width columns where its columns' minimums allow.
+    most width columns where its columns' minimums allow. If changed_lines
+    is supplied, append the 1-based header line of each changed table.
     """
     parts = text.split("\n")
     # Each line keeps its own ending ("\n", "\r\n" or none) so it can be put back.
@@ -41,7 +42,10 @@ def format_text(text, width=None):
             rows = format_table(bodies[start:end])
         else:
             rows = format_table(bodies[start:end], width=max(1, width - len(indent)))
-        bodies[start:end] = [indent + row for row in rows]
+        rows = [indent + row for row in rows]
+        if changed_lines is not None and rows != bodies[start:end]:
+            changed_lines.append(start + 1)
+        bodies[start:end] = rows
     return "".join(body + ending for body, ending in zip(bodies, endings))
 
 
@@ -129,13 +133,14 @@ def _print_path(path):
     sys.stdout.buffer.flush()
 
 
-def _process(paths, mode, list_unformatted=False, width=None):
+def _process(paths, mode, list_unformatted=False, width=None, *, json_diagnostics=False):
     """Format each path (None is stdin) and return the exit status.
 
     mode is "print" (write the result to stdout), "check" (report files that
     are not formatted) or "write" (rewrite them in place and print their
     paths). With list_unformatted, check mode prints each unformatted path to
-    stdout instead of a message on stderr. width is passed to format_text.
+    stdout instead of a message on stderr. With json_diagnostics, it prints
+    one JSON object per unformatted table instead. width is passed to format_text.
     """
     status = 0
     for path in paths:
@@ -148,10 +153,19 @@ def _process(paths, mode, list_unformatted=False, width=None):
                     data = handle.read()
             # Bytes in and out: text mode would rewrite line endings.
             text = data.decode("utf-8")
-            result = format_text(text, width=width)
+            changed_lines = [] if json_diagnostics else None
+            result = format_text(text, width=width, changed_lines=changed_lines)
             if mode == "check":
                 if result != text:
-                    if list_unformatted:
+                    if json_diagnostics:
+                        for line in changed_lines:
+                            print(json.dumps({
+                                "path": name,
+                                "line": line,
+                                "rule": "table-format",
+                                "message": "Table is not formatted",
+                            }))
+                    elif list_unformatted:
                         _print_path(path)
                     else:
                         print(f"mdtable: {name} is not formatted", file=sys.stderr)
@@ -216,17 +230,25 @@ def check_main(argv):
         metavar="PATH",
         help="Markdown file, or directory to search for *.md and *.markdown",
     )
-    parser.add_argument(
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument(
         "--fix",
         action="store_true",
         help="rewrite unformatted files in place and print their paths",
+    )
+    mode.add_argument(
+        "--format",
+        choices=("json",),
+        help="print one JSON diagnostic per unformatted table",
     )
     args = parser.parse_args(argv)
     files, status = _collect(args.paths)
     if args.fix:
         result = _process(files, "write")
     else:
-        result = _process(files, "check", list_unformatted=True)
+        result = _process(
+            files, "check", list_unformatted=True, json_diagnostics=args.format == "json"
+        )
     return max(status, result)
 
 
