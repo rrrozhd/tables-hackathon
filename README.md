@@ -134,6 +134,12 @@ TSV, and `--from tsv` reads TSV from any file or stdin
 the same, so a quoted field may hold a tab, which becomes a space in its cell;
 `--from csv` forces CSV.
 
+`--delimiter CHAR` reads fields separated by any other single character,
+such as `;` (`python3 -m mdtable from-csv --delimiter ';' prices.csv`). It
+defaults to a comma, or a tab for TSV, and overrides both `--from` and the
+`.tsv` extension. The quoting rules stay the same, so a quoted field may
+hold the delimiter.
+
 CSV input:
 
 ```csv
