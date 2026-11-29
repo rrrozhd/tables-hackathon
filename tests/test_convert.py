@@ -1,7 +1,7 @@
 import io
 import unittest
 
-from mdtable.convert import numeric_columns, read_csv, read_json, to_markdown
+from mdtable.convert import numeric_columns, read_csv, read_json, read_tsv, to_markdown
 from mdtable.tables import find_tables
 
 
@@ -47,6 +47,28 @@ class ReadCsvTest(unittest.TestCase):
     def test_empty_input_rejected(self):
         with self.assertRaises(ValueError):
             csv_of("")
+
+
+class ReadTsvTest(unittest.TestCase):
+    def tsv_of(self, text):
+        return read_tsv(io.StringIO(text, newline=""))
+
+    def test_plain(self):
+        self.assertEqual(self.tsv_of("a\tb\n1\t2\n"), (["a", "b"], [["1", "2"]]))
+
+    def test_commas_are_data(self):
+        self.assertEqual(self.tsv_of("a\tb\n1,5\tx, y\n"), (["a", "b"], [["1,5", "x, y"]]))
+
+    def test_quoted_tab_is_one_cell(self):
+        self.assertEqual(self.tsv_of('a\tb\n"left\tright"\t2\n'),
+                         (["a", "b"], [["left\tright", "2"]]))
+
+    def test_short_rows_padded(self):
+        self.assertEqual(self.tsv_of("a\tb\tc\n1\n"), (["a", "b", "c"], [["1", "", ""]]))
+
+    def test_empty_input_rejected(self):
+        with self.assertRaisesRegex(ValueError, "TSV"):
+            self.tsv_of("")
 
 
 class ReadJsonTest(unittest.TestCase):

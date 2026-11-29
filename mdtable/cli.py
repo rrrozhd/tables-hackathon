@@ -1,7 +1,7 @@
 """Command line: read Markdown, line up its pipe tables, write it back.
 
-`mdtable from-csv [FILE]` and `mdtable from-json [FILE]` instead turn CSV or
-JSON data into a new table.
+`mdtable from-csv [--from tsv] [FILE]` and `mdtable from-json [FILE]` instead
+turn CSV, TSV or JSON data into a new table.
 """
 
 import argparse
@@ -86,9 +86,19 @@ def convert(command, argv):
     parser.add_argument(
         "file", nargs="?", metavar="FILE", help=f"{kind} file (default or -: stdin)"
     )
+    if command == "from-csv":
+        parser.add_argument(
+            "--from",
+            dest="source",
+            choices=("csv", "tsv"),
+            help="input format (default: tsv for a FILE ending in .tsv, else csv)",
+        )
     args = parser.parse_args(argv)
     path = None if args.file in (None, "-") else args.file
     name = path or "stdin"
+    if command == "from-csv" and args.source is None:
+        tsv = path is not None and path.lower().endswith(".tsv")
+        args.source = "tsv" if tsv else "csv"
     try:
         if path is None:
             data = sys.stdin.buffer.read()
@@ -99,7 +109,8 @@ def convert(command, argv):
             # utf-8-sig drops a byte order mark; newline="" keeps newlines
             # inside quoted fields for the csv module.
             stream = io.StringIO(data.decode("utf-8-sig"), newline="")
-            headers, rows = read_csv(stream)
+            delimiter = "\t" if args.source == "tsv" else ","
+            headers, rows = read_csv(stream, delimiter=delimiter)
         else:
             headers, rows = read_json(io.StringIO(data.decode("utf-8")))
         table = to_markdown(headers, rows)
@@ -245,7 +256,7 @@ def main(argv=None):
         prog="mdtable",
         description="Line up the columns of Markdown pipe tables. "
         "See also: mdtable check [--fix] PATH..., "
-        "mdtable from-csv [FILE], mdtable from-json [FILE].",
+        "mdtable from-csv [--from tsv] [FILE], mdtable from-json [FILE].",
     )
     parser.add_argument(
         "files", nargs="*", metavar="FILE", help="Markdown file (default: stdin)"
