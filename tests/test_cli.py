@@ -331,6 +331,45 @@ class ConvertCommandTest(unittest.TestCase):
             b"| multi line |    1 |\n",
         )
 
+    TSV = b'item\tprice\tnote\n"tab\there"\t1.5\t"a, b"\nFig\t12\n'
+    TSV_TABLE = (
+        b"| item     | price | note |\n"
+        b"| -------- | ----: | ---- |\n"
+        b"| tab here |   1.5 | a, b |\n"
+        b"| Fig      |    12 |      |\n"
+    )
+
+    def test_tsv_with_from_flag(self):
+        self.write("data.txt", self.TSV)
+        for args, stdin in (
+            (["from-csv", "--from", "tsv"], self.TSV),
+            (["from-csv", "--from", "tsv", "-"], self.TSV),
+            (["from-csv", "--from", "tsv", "data.txt"], None),
+            (["from-csv", "data.txt", "--from=tsv"], None),
+        ):
+            with self.subTest(arguments=args):
+                # The quoted tab stays in its cell: three columns, not four.
+                self.check(run_in(self.directory, *args, stdin=stdin), self.TSV_TABLE)
+
+    def test_tsv_detected_by_extension(self):
+        self.write("data.tsv", self.TSV)
+        self.write("UPPER.TSV", self.TSV)
+        self.check(run_in(self.directory, "from-csv", "data.tsv"), self.TSV_TABLE)
+        self.check(run_in(self.directory, "from-csv", "UPPER.TSV"), self.TSV_TABLE)
+        # Without the extension or the flag the same data is CSV: the header
+        # has no comma, so it is one column.
+        self.write("data.csv", self.TSV)
+        as_csv = run_in(self.directory, "from-csv", "data.csv")
+        self.assertEqual(as_csv.returncode, 0)
+        self.assertTrue(as_csv.stdout.startswith(b"| item price note |"))
+        # --from csv overrides the extension.
+        forced = run_in(self.directory, "from-csv", "--from", "csv", "data.tsv")
+        self.assertEqual(forced.stdout, as_csv.stdout)
+
+    def test_bad_from_value_exits_2(self):
+        result = run_in(self.directory, "from-csv", "--from", "xml", stdin=b"a\n")
+        self.assertEqual((result.stdout, result.returncode), (b"", 2))
+
     def test_json_from_file(self):
         self.write("data.json", JSON_RAGGED)
         self.check(run_in(self.directory, "from-json", "data.json"), JSON_RAGGED_TABLE)
@@ -529,6 +568,84 @@ class WidthEndToEndTest(unittest.TestCase):
         for width in ("40", "80"):
             with self.subTest(width=width):
                 self.assertEqual(run("--width", width, stdin=narrow).stdout, run(stdin=narrow).stdout)
+
+
+PLACES = (
+    "| City | Landmark | Note |\n"
+    "|--:|---|:-:|\n"
+    "| 東京 | 東京スカイツリー | 🗼 634 m, the tallest tower in Japan |\n"
+    "| Paris | Tour Eiffel | 🎉 built for the 1889 World's Fair |\n"
+    "| 서울 | N서울타워 | 🌄 236 m up on Namsan |\n"
+)
+
+
+class AlignTest(unittest.TestCase):
+    def check(self, args, expected):
+        result = run(*args, stdin=PLACES.encode())
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.stderr, b"")
+        self.assertEqual(result.stdout.decode(), "".join(line + "\n" for line in expected))
+        # Every row lines up, and formatting again with the same options
+        # changes nothing, so --check agrees.
+        self.assertEqual(len({display_width(line) for line in expected}), 1)
+        self.assertEqual(run(*args, stdin=result.stdout).stdout, result.stdout)
+        self.assertEqual(run("--check", *args, stdin=result.stdout).returncode, 0)
+
+    def test_each_letter_sets_its_column_and_marker(self):
+        self.check(["--align", "l,c,r"], [
+            "| City  |     Landmark     |                                 Note |",
+            "| :---- | :--------------: | -----------------------------------: |",
+            "| 東京  | 東京スカイツリー | 🗼 634 m, the tallest tower in Japan |",
+            "| Paris |   Tour Eiffel    |   🎉 built for the 1889 World's Fair |",
+            "| 서울  |    N서울타워     |                🌄 236 m up on Namsan |",
+        ])
+
+    def test_missing_columns_are_aligned_left(self):
+        self.check(["--align", "r"], [
+            "|  City | Landmark         | Note                                 |",
+            "| ----: | :--------------- | :----------------------------------- |",
+            "|  東京 | 東京スカイツリー | 🗼 634 m, the tallest tower in Japan |",
+            "| Paris | Tour Eiffel      | 🎉 built for the 1889 World's Fair   |",
+            "|  서울 | N서울타워        | 🌄 236 m up on Namsan                |",
+        ])
+
+    def test_with_width_40(self):
+        self.check(["--width", "40", "--align", "l,c,r"], [
+            "| City  |  Landmark   |          Note |",
+            "| :---- | :---------: | ------------: |",
+            "| 東京  | 東京スカイ… | 🗼 634 m, th… |",
+            "| Paris | Tour Eiffel | 🎉 built for… |",
+            "| 서울  |  N서울타워  |  🌄 236 m up… |",
+        ])
+
+    def test_with_width_80(self):
+        self.check(["--width", "80", "--align", "C,R"], [
+            "| City  |         Landmark | Note                                 |",
+            "| :---: | ---------------: | :----------------------------------- |",
+            "| 東京  | 東京スカイツリー | 🗼 634 m, the tallest tower in Japan |",
+            "| Paris |      Tour Eiffel | 🎉 built for the 1889 World's Fair   |",
+            "| 서울  |        N서울타워 | 🌄 236 m up on Namsan                |",
+        ])
+
+    def test_extra_letters_are_ignored(self):
+        self.assertEqual(
+            run("--align", "r,r,r,c,c", stdin=PLACES.encode()).stdout,
+            run("--align", "r,r,r", stdin=PLACES.encode()).stdout,
+        )
+
+    def test_bad_spec_is_a_usage_error(self):
+        for spec in ("l,x", "", "l,,r", "left"):
+            with self.subTest(spec=spec):
+                result = run("--align", spec, stdin=PLACES.encode())
+                self.assertEqual(result.returncode, 2)
+                self.assertEqual(result.stdout, b"")
+                self.assertIn(b"--align", result.stderr)
+
+    def test_format_text_takes_align(self):
+        self.assertEqual(
+            format_text("|a|b|\n|-|-|\n|x|y|\n", align=["c", "r"]),
+            "|   a   |    b |\n| :---: | ---: |\n|   x   |    y |\n",
+        )
 
 
 if __name__ == "__main__":

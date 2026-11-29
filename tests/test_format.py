@@ -188,3 +188,28 @@ class WidthTests(unittest.TestCase):
              "| :--- | :---: | ---: |",
              "| a    |   b   |    c |"],
         )
+
+
+class AlignTests(unittest.TestCase):
+    def test_align_replaces_markers_and_pads(self):
+        source = ["|a|bb|c|", "|--:|:-:|-|", "|1|2|3|"]
+        self.assertEqual(
+            format_table(source, align=["l", "r"]),
+            ["| a    |   bb | c    |",
+             "| :--- | ---: | :--- |",
+             "| 1    |    2 | 3    |"],
+        )
+
+    def test_centre_wide_characters(self):
+        self.assertEqual(
+            format_table(["|x|", "|-|", "|東|", "|東京都|"], align=["c"]),
+            ["|   x    |",
+             "| :----: |",
+             "|   東   |",
+             "| 東京都 |"],
+        )
+
+    def test_no_align_keeps_markers(self):
+        source = ["| a |", "| --: |", "| 1 |"]
+        self.assertEqual(format_table(source), format_table(source, align=None))
+        self.assertEqual(format_table(source)[1], "| ---: |")
