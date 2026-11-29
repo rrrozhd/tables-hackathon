@@ -4,6 +4,7 @@ import sys
 import tempfile
 import unittest
 
+from mdtable import __version__
 from mdtable.cli import format_text
 from mdtable.format import display_width
 
@@ -35,10 +36,22 @@ class CommandLineTest(unittest.TestCase):
         self.addCleanup(directory.cleanup)
         self.directory = directory.name
 
+    def test_version_prints_package_version(self):
+        result = run("--version")
+        expected = (__version__ + "\n").encode("ascii")
+        self.assertEqual((result.stdout, result.returncode), (expected, 0))
+
+    def test_pyproject_takes_version_from_package(self):
+        with open(os.path.join(ROOT, "pyproject.toml"), encoding="utf-8") as handle:
+            text = handle.read()
+        self.assertIn('dynamic = ["version"]', text)
+        self.assertIn('version = {attr = "mdtable.__version__"}', text)
+
     def test_version_wins_over_other_arguments(self):
+        expected = (__version__ + "\n").encode("ascii")
         for args in (["--version"], ["--write", "--version"], ["--check", "nope.md", "--version"]):
             result = run(*args)
-            self.assertEqual((result.stdout, result.returncode), (b"0.1.0\n", 0))
+            self.assertEqual((result.stdout, result.returncode), (expected, 0))
 
     def test_help_mentions_check(self):
         result = run("--help")

@@ -14,6 +14,8 @@
   left-aligned.
 - `from-csv --delimiter CHAR` reads fields separated by another single
   character, such as `;`. A quoted field may hold the delimiter.
+- `--version` is documented, and the package version is now kept only in
+  `mdtable/__init__.py`; `pyproject.toml` reads it from there.
 
 ## 2026-11-28
 

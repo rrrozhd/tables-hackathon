@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "mdtable"
-version = "0.1.0"
+dynamic = ["version"]
 description = "Line up the columns of Markdown pipe tables."
 readme = "README.md"
 requires-python = ">=3.10"
@@ -14,3 +14,6 @@ mdtable = "mdtable.cli:main"
 
 [tool.setuptools]
 packages = ["mdtable"]
+
+[tool.setuptools.dynamic]
+version = {attr = "mdtable.__version__"}
