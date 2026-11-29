@@ -81,6 +81,13 @@ class ReadJsonTest(unittest.TestCase):
         data = '[{"x": 1}, {}, {"y": "z"}]'
         self.assertEqual(json_of(data), (["x", "y"], [["1", ""], ["", ""], ["", "z"]]))
 
+    def test_later_key_order_does_not_reorder_columns(self):
+        data = '[{"b": 1, "a": 2}, {"a": 3, "c": 4, "b": 5}, {"d": 6}]'
+        self.assertEqual(json_of(data), (
+            ["b", "a", "c", "d"],
+            [["1", "2", "", ""], ["5", "3", "4", ""], ["", "", "", "6"]],
+        ))
+
     def test_lists_first_is_header(self):
         self.assertEqual(json_of('[["a", "b"], [1, 2]]'), (["a", "b"], [["1", "2"]]))
 
@@ -162,6 +169,19 @@ class ToMarkdownTest(unittest.TestCase):
             self.assertEqual(find_tables(lines), [(0, len(lines))])
             markers = lines[1].strip("| ").split(" | ")
             self.assertEqual([m.endswith(":") for m in markers], [True, False])
+
+    def test_ragged_objects_keep_numeric_alignment(self):
+        headers, rows = json_of(
+            '[{"name": "a", "n": 1}, {"name": "b", "m": "x"}, {"n": null, "name": "c", "m": "y"}, {"n": -2.5}]'
+        )
+        self.assertEqual(to_markdown(headers, rows), (
+            "| name |    n | m   |\n"
+            "| ---- | ---: | --- |\n"
+            "| a    |    1 |     |\n"
+            "| b    |      | x   |\n"
+            "| c    |      | y   |\n"
+            "|      | -2.5 |     |"
+        ))
 
     def test_header_only(self):
         self.assertEqual(to_markdown(["a"], []), "| a   |\n| --- |")
