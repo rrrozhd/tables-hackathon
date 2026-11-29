@@ -366,6 +366,56 @@ class ConvertCommandTest(unittest.TestCase):
         forced = run_in(self.directory, "from-csv", "--from", "csv", "data.tsv")
         self.assertEqual(forced.stdout, as_csv.stdout)
 
+    SEMICOLONS = b'item;price;note\n"semi;colon";1.5;"a, b"\nFig;12\n'
+    SEMICOLON_TABLE = (
+        b"| item       | price | note |\n"
+        b"| ---------- | ----: | ---- |\n"
+        b"| semi;colon |   1.5 | a, b |\n"
+        b"| Fig        |    12 |      |\n"
+    )
+
+    def test_delimiter_option(self):
+        self.write("data.csv", self.SEMICOLONS)
+        self.write("data.tsv", self.SEMICOLONS)
+        for args, stdin in (
+            (["from-csv", "--delimiter", ";"], self.SEMICOLONS),
+            (["from-csv", "--delimiter=;", "-"], self.SEMICOLONS),
+            (["from-csv", "data.csv", "--delimiter", ";"], None),
+            # The option overrides the .tsv extension and --from.
+            (["from-csv", "--delimiter", ";", "data.tsv"], None),
+            (["from-csv", "--from", "tsv", "--delimiter", ";", "data.csv"], None),
+        ):
+            with self.subTest(arguments=args):
+                # The quoted ";" and the unquoted "," stay in their cells.
+                self.check(
+                    run_in(self.directory, *args, stdin=stdin), self.SEMICOLON_TABLE
+                )
+
+    def test_delimiter_default_is_comma(self):
+        self.check(run_in(self.directory, "from-csv", stdin=CSV), CSV_TABLE)
+        self.check(
+            run_in(self.directory, "from-csv", "--delimiter", ",", stdin=CSV), CSV_TABLE
+        )
+        # Without the option, semicolons do not split fields.
+        result = run_in(self.directory, "from-csv", stdin=b"item;price\nFig;12\n")
+        self.assertEqual(result.returncode, 0)
+        self.assertTrue(result.stdout.startswith(b"| item;price |"))
+
+    def test_delimiter_tab_matches_tsv(self):
+        self.check(
+            run_in(self.directory, "from-csv", "--delimiter", "\t", stdin=self.TSV),
+            self.TSV_TABLE,
+        )
+
+    def test_bad_delimiter_exits_2(self):
+        for value in ("", ";;", "tab", '"', "\n"):
+            with self.subTest(delimiter=value):
+                result = run_in(
+                    self.directory, "from-csv", "--delimiter", value, stdin=b"a\n"
+                )
+                self.assertEqual((result.stdout, result.returncode), (b"", 2))
+                self.assertIn(b"--delimiter", result.stderr)
+
     def test_bad_from_value_exits_2(self):
         result = run_in(self.directory, "from-csv", "--from", "xml", stdin=b"a\n")
         self.assertEqual((result.stdout, result.returncode), (b"", 2))
