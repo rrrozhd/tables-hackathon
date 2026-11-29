@@ -4,6 +4,8 @@
 
 ### Added
 
+- `--pad N` puts `N` spaces on each side of every cell (default 1, the
+  output so far; 0 allowed, negative rejected). `--width` counts them.
 - `--min-width N` pads every column to at least `N` columns; wider columns
   are left alone. CJK text and emoji are measured by display width.
 - `--max-width N` cuts every cell wider than `N` columns to `N` columns,
