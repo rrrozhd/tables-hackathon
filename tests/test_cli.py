@@ -976,5 +976,59 @@ class TrimTest(unittest.TestCase):
         )
 
 
+class PadTest(unittest.TestCase):
+    def test_default_output_is_unchanged(self):
+        self.assertEqual(run("--pad", "1", stdin=MESSY).stdout, TIDY)
+        self.assertEqual(run(stdin=MESSY).stdout, TIDY)
+
+    def test_pad_0_and_3(self):
+        result = run("--pad", "0", stdin=MESSY)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.stdout, (
+            b"# Title\n\n|a        |   b|\n|---------|---:|\n|long cell|   1|\n\nafter\n"
+        ))
+        result = run("--pad", "3", stdin=MESSY)
+        self.assertEqual(result.stdout, (
+            b"# Title\n\n"
+            b"|   a           |      b   |\n"
+            b"|   ---------   |   ---:   |\n"
+            b"|   long cell   |      1   |\n"
+            b"\nafter\n"
+        ))
+
+    def test_check_uses_the_same_pad(self):
+        tidy = run("--pad", "3", stdin=PLACES.encode()).stdout
+        self.assertEqual(run("--check", "--pad", "3", stdin=tidy).returncode, 0)
+        self.assertEqual(run("--check", stdin=tidy).returncode, 1)
+
+    def test_with_width_40_and_80(self):
+        for pad in ("0", "3"):
+            for width in (40, 80):
+                with self.subTest(pad=pad, width=width):
+                    result = run("--pad", pad, "--width", str(width), stdin=PLACES.encode())
+                    self.assertEqual(result.returncode, 0, result.stderr)
+                    lines = result.stdout.decode().splitlines()
+                    self.assertEqual(len({display_width(line) for line in lines}), 1, lines)
+                    self.assertLessEqual(display_width(lines[0]), width)
+                    space = " " * int(pad)
+                    self.assertTrue(lines[1].startswith("|" + space + "-"), lines)
+                    self.assertTrue(lines[1].endswith(":" + space + "|"), lines)
+
+    def test_must_be_a_whole_number_0_or_more(self):
+        for value in ("-1", "abc", "1.5"):
+            with self.subTest(value=value):
+                result = run("--pad", value, stdin=PLACES.encode())
+                self.assertEqual(result.returncode, 2)
+                self.assertEqual(result.stdout, b"")
+                self.assertIn(b"--pad", result.stderr)
+        self.assertIn(b"must be 0 or more", run("--pad", "-1", stdin=MESSY).stderr)
+
+    def test_format_text_takes_pad(self):
+        self.assertEqual(
+            format_text("  |a|b|\n  |-|-|\n  |x|y|\n", pad=0),
+            "  |a  |b  |\n  |---|---|\n  |x  |y  |\n",
+        )
+
+
 if __name__ == "__main__":
     unittest.main()

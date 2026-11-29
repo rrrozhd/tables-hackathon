@@ -177,6 +177,7 @@ def format_table(
     min_width: int | None = None,
     header: bool = True,
     trim: bool = False,
+    pad: int = 1,
 ) -> list[str]:
     """Align a header, delimiter row, and optional body, without line endings.
 
@@ -208,7 +209,12 @@ def format_table(
     no-break spaces, U+00A0, and ideographic spaces, U+3000) is removed from
     each cell before it is measured; spaces and tabs are always removed.
     This happens before max_width and width are applied.
+
+    pad is the number of spaces on each side of every cell, between it and
+    the pipes (default 1). width counts these spaces.
     """
+    if pad < 0:
+        raise ValueError(f"pad must be 0 or more, not {pad}")
     rows = [_split_row(line) for line in lines]
     markers = rows[1]
     column_count = max(map(len, rows))
@@ -238,8 +244,8 @@ def format_table(
         for column in range(column_count)
     ]
     if width is not None:
-        # "| " + cells joined by " | " + " |"
-        budget = width - 3 * column_count - 1
+        # "|" + pad + cells joined by pad + "|" + pad, + pad + "|"
+        budget = width - (2 * pad + 1) * column_count - 1
         widths = _fit_widths(widths, minimums, budget)
         for column in range(column_count):
             for row in data:
@@ -258,4 +264,8 @@ def format_table(
         for row in data:
             row[column] = _pad(row[column], column_width, marker)
 
-    return ["| " + " | ".join(row) + " |" for row in (rows if header else data)]
+    space = " " * pad
+    return [
+        "|" + space + (space + "|" + space).join(row) + space + "|"
+        for row in (rows if header else data)
+    ]
