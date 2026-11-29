@@ -1,6 +1,6 @@
 """Command line: read Markdown, line up its pipe tables, write it back.
 
-`mdtable from-csv [--from tsv] [FILE]` and `mdtable from-json [FILE]` instead
+`mdtable from-csv [--from tsv] [--delimiter CHAR] [FILE]` and `mdtable from-json [FILE]` instead
 turn CSV, TSV or JSON data into a new table.
 """
 
@@ -94,6 +94,17 @@ def _alignments(value):
     return letters
 
 
+def _delimiter(value):
+    """argparse type: the one character that separates CSV fields."""
+    if len(value) != 1:
+        raise argparse.ArgumentTypeError(
+            f"{value!r} is not a single character"
+        )
+    if value in ('"', "\r", "\n"):
+        raise argparse.ArgumentTypeError(f"{value!r} cannot separate fields")
+    return value
+
+
 def convert(command, argv):
     """Run `mdtable from-csv` or `mdtable from-json`; return the exit code."""
     kind = CONVERTERS[command]
@@ -112,6 +123,13 @@ def convert(command, argv):
             choices=("csv", "tsv"),
             help="input format (default: tsv for a FILE ending in .tsv, else csv)",
         )
+        parser.add_argument(
+            "--delimiter",
+            type=_delimiter,
+            metavar="CHAR",
+            help="character between fields (default: ',', or a tab for TSV); "
+            "overrides --from",
+        )
     args = parser.parse_args(argv)
     path = None if args.file in (None, "-") else args.file
     name = path or "stdin"
@@ -128,7 +146,10 @@ def convert(command, argv):
             # utf-8-sig drops a byte order mark; newline="" keeps newlines
             # inside quoted fields for the csv module.
             stream = io.StringIO(data.decode("utf-8-sig"), newline="")
-            delimiter = "\t" if args.source == "tsv" else ","
+            if args.delimiter is not None:
+                delimiter = args.delimiter
+            else:
+                delimiter = "\t" if args.source == "tsv" else ","
             headers, rows = read_csv(stream, delimiter=delimiter)
         else:
             headers, rows = read_json(io.StringIO(data.decode("utf-8")))

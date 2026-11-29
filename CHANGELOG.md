@@ -7,6 +7,8 @@
 - `--align l,r,c` sets each column's alignment, one letter per column
   (`l` left, `r` right, `c` center); columns without a letter are
   left-aligned.
+- `from-csv --delimiter CHAR` reads fields separated by another single
+  character, such as `;`. A quoted field may hold the delimiter.
 
 ## 2026-11-28
 
