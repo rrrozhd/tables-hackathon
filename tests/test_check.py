@@ -210,10 +210,18 @@ class HookTest(unittest.TestCase):
     def test_hook_runs_mdtable_check_on_markdown(self):
         with open(os.path.join(ROOT, ".pre-commit-hooks.yaml"), encoding="utf-8") as handle:
             hook = handle.read()
-        self.assertIn("- id: mdtable-check\n", hook)
-        self.assertIn("  entry: mdtable check\n", hook)
-        self.assertIn("  language: python\n", hook)
-        self.assertIn("  types: [markdown]\n", hook)
+        # Each entry ends in "--" so a staged file whose name starts with "-"
+        # is still read as a path.
+        hooks = hook.split("- id: ")[1:]
+        self.assertEqual(
+            [h.splitlines()[0] for h in hooks], ["mdtable-check", "mdtable-fix"]
+        )
+        check, fix = hooks
+        self.assertIn("  entry: mdtable check --\n", check)
+        self.assertIn("  entry: mdtable check --fix --\n", fix)
+        for entry in hooks:
+            self.assertIn("  language: python\n", entry)
+            self.assertIn("  types: [markdown]\n", entry)
 
     def test_package_provides_the_mdtable_command(self):
         with open(os.path.join(ROOT, "pyproject.toml"), encoding="utf-8") as handle:

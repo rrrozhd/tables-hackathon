@@ -1,6 +1,12 @@
 - id: mdtable-check
   name: mdtable check
-  description: Check that Markdown tables are formatted; add `args: [--fix]` to rewrite them.
-  entry: mdtable check
+  description: Fail when a Markdown file holds a table that is not formatted.
+  entry: mdtable check --
+  language: python
+  types: [markdown]
+- id: mdtable-fix
+  name: mdtable fix
+  description: Rewrite unformatted Markdown tables in place; the commit stops so you can re-add the files.
+  entry: mdtable check --fix --
   language: python
   types: [markdown]
